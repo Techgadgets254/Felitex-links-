@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   authenticateByPassword,
   bootstrapPlatformOwnerFromEnv,
@@ -113,13 +114,54 @@ export async function registerOrResetCustomerCredential(input: {
   email?: string;
   password: string;
 }) {
-  upsertCustomerCredentialAccount({
-    ...input,
-    tenantId: input.tenantId ?? null,
-  });
+  if (isPostgresAuthoritative()) {
+    const { salt, hash } = hashPassword(input.password);
+    await authRepository.upsertCustomerCredential({
+      ...input,
+      tenantId: input.tenantId ?? null,
+      passwordSalt: salt,
+      passwordHash: hash,
+    });
+    return;
+  }
+  upsertCustomerCredentialAccount({ ...input, tenantId: input.tenantId ?? null });
 }
 
-export function createCustomerSession(identifier: string, password: string): { token: string; session: AuthSession } | null {
+export async function createCustomerSession(identifier: string, password: string): Promise<{ token: string; session: AuthSession } | null> {
+  if (isPostgresAuthoritative()) {
+    const account = await authRepository.findByIdentifier(identifier);
+    if (!account || !account.isActive) return null;
+    if (account.lockedUntil && Date.parse(account.lockedUntil) > Date.now()) return null;
+    if (!verifyPassword(password, account.passwordSalt, account.passwordHash)) {
+      const attempts = account.failedLoginAttempts + 1;
+      const lockedUntil = attempts >= 5 ? new Date(Date.now() + 15 * 60 * 1000).toISOString() : null;
+      await authRepository.recordLoginAttempt({ accountId: account.id, success: false, failedAttempts: attempts, lockedUntil });
+      return null;
+    }
+    await authRepository.recordLoginAttempt({ accountId: account.id, success: true });
+    const token = randomBytes(32).toString('hex');
+    await authRepository.createSession({
+      tokenHash: hashToken(token),
+      accountId: account.id,
+      tenantId: account.tenantId,
+      role: account.role,
+      expiresAt: new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString(),
+    });
+    return {
+      token,
+      session: {
+        userId: account.id,
+        email: account.email,
+        phone: account.phone || undefined,
+        fullName: account.fullName,
+        role: account.role,
+        tenantId: account.tenantId,
+        emailVerified: account.emailVerified,
+        accountNumber: account.accountNumber || undefined,
+        provider: 'password_session',
+      },
+    };
+  }
   const res = authenticateByPassword(identifier, password);
   if (!res.ok) return null;
   return {
@@ -138,7 +180,16 @@ export function createCustomerSession(identifier: string, password: string): { t
   };
 }
 
-export function updateCustomerPassword(accountNumber: string, currentPassword: string, newPassword: string) {
+export async function updateCustomerPassword(accountNumber: string, currentPassword: string, newPassword: string) {
+  if (isPostgresAuthoritative()) {
+    const { salt, hash } = hashPassword(newPassword);
+    return authRepository.updatePasswordByAccountNumber(
+      accountNumber,
+      (storedSalt, storedHash) => verifyPassword(currentPassword, storedSalt, storedHash),
+      salt,
+      hash
+    );
+  }
   return updateAccountPasswordByAccountNumber(accountNumber, currentPassword, newPassword);
 }
 
