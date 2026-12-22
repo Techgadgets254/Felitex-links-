@@ -8,7 +8,7 @@ fi
 
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 id fleitexlink >/dev/null 2>&1 || useradd --system --home /var/lib/fleitexlink --create-home --shell /usr/sbin/nologin fleitexlink
-install -d -o root -g root -m 0750 /opt/fleitexlink
+install -d -o root -g fleitexlink -m 0750 /opt/fleitexlink
 install -d -o root -g root -m 0750 /etc/fleitexlink
 install -o root -g root -m 0755 "$ROOT_DIR/fleitexlink_agent.py" /opt/fleitexlink/fleitexlink_agent.py
 install -o root -g root -m 0644 "$ROOT_DIR/fleitexlink-agent.service" /etc/systemd/system/fleitexlink-agent.service
