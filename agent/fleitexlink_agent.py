@@ -54,14 +54,14 @@ def read_length(sock):
     if c < 0x80:
         return c
     if c < 0xC0:
-        return ((c & 0x3f) << 8) + sock.recv(1)[0]
+        return ((c & 0x3f) << 8) + int.from_bytes(recv_exact(sock, 1), 'big')
     if c < 0xE0:
-        b = sock.recv(2)
+        b = recv_exact(sock, 2)
         return ((c & 0x1f) << 16) + int.from_bytes(b, "big")
     if c < 0xF0:
-        b = sock.recv(3)
+        b = recv_exact(sock, 3)
         return ((c & 0x0f) << 24) + int.from_bytes(b, "big")
-    return int.from_bytes(sock.recv(4), "big")
+    return int.from_bytes(recv_exact(sock, 4), "big")
 
 def recv_exact(sock, length):
     chunks = bytearray()
