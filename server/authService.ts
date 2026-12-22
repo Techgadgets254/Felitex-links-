@@ -104,7 +104,7 @@ export async function bootstrapPlatformOwnerInPostgres(env: NodeJS.ProcessEnv = 
 
 export { hashPassword, verifyPassword };
 
-export function registerOrResetCustomerCredential(input: {
+export async function registerOrResetCustomerCredential(input: {
   customerId: string;
   tenantId?: string | null;
   accountNumber: string;
