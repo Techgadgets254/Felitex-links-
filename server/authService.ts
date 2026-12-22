@@ -1,7 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { getApps, getApp, initializeApp } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
 import {
   authenticateByPassword,
   bootstrapPlatformOwnerFromEnv,
@@ -27,7 +23,7 @@ export interface AuthSession {
   tenantId: string | null;
   emailVerified: boolean;
   accountNumber?: string;
-  provider: 'firebase' | 'password_session';
+  provider: 'password_session';
 }
 
 const BOOTSTRAP_ADMIN_EMAIL = (process.env.PLATFORM_OWNER_EMAIL || 'techgadgetsk@gmail.com').trim().toLowerCase();
@@ -104,28 +100,6 @@ export async function bootstrapPlatformOwnerInPostgres(env: NodeJS.ProcessEnv = 
     summary: `Idempotently provisioned platform_owner account (${email}) from environment variables.`,
   });
   return { status: 'created', email };
-}
-
-function loadFirebaseProjectId(): string | null {
-  try {
-    const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (!fs.existsSync(configPath)) return null;
-    const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8')) as { projectId?: string };
-    return parsed.projectId && parsed.projectId !== 'remixed-project-id' ? parsed.projectId : null;
-  } catch {
-    return null;
-  }
-}
-
-export function getFirebaseAdminAuth() {
-  const projectId = loadFirebaseProjectId();
-  if (!projectId) return null;
-  try {
-    const app = getApps().length ? getApp() : initializeApp({ projectId });
-    return getAuth(app);
-  } catch {
-    return null;
-  }
 }
 
 export { hashPassword, verifyPassword };
@@ -217,24 +191,5 @@ export async function verifyBearerToken(authHeader?: string): Promise<AuthSessio
     }
   }
 
-  // 2. Verify Firebase ID token for Google sign-in users
-  const adminAuth = getFirebaseAdminAuth();
-  if (!adminAuth) return null;
-  try {
-    const decoded = await adminAuth.verifyIdToken(token);
-    const email = (decoded.email || '').toLowerCase();
-    const isVerified = Boolean(decoded.email_verified);
-    const isPlatformOwner = isVerified && email === BOOTSTRAP_ADMIN_EMAIL;
-    return {
-      userId: decoded.uid,
-      email,
-      fullName: decoded.name || email.split('@')[0] || 'User',
-      role: isPlatformOwner ? 'platform_owner' : 'customer',
-      tenantId: null,
-      emailVerified: isVerified,
-      provider: 'firebase',
-    };
-  } catch {
-    return null;
-  }
+  return null;
 }
