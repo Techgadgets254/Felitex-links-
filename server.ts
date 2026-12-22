@@ -68,6 +68,7 @@ import { operationsRepository } from './server/repositories/operationsRepository
 import { getStorageMode, isPostgresAuthoritative, validateStartupConfig } from './server/config.ts';
 import { checkDatabaseHealth, closePostgresPool, getPostgresPool, isPostgresConfigured, runMigrations } from './server/db/postgres.ts';
 import { isAdminOrOwner } from './server/rbac.ts';
+import { routerAgentRouter } from './server/routerAgentRoutes.ts';
 
 loadEnv();
 
@@ -192,6 +193,7 @@ export async function createServer(): Promise<express.Express> {
           '005_phase2_strict_rls_and_indexes.sql',
           '006_phase2b_legacy_parity.sql',
           '007_lockdown_legacy_identity_tables',
+          '008_local_router_agents.sql',
         ];
         const applied = new Set(migrationRows.rows.map((row) => row.version));
         const missing = required.filter((version) => !applied.has(version));
@@ -253,6 +255,7 @@ export async function createServer(): Promise<express.Express> {
 
   // Universal Multi-Tenant SaaS Platform API (/api/saas/*)
   app.use('/api/saas', saasRouter);
+  app.use('/api/mikrotik/agents', routerAgentRouter);
   // Authoritative Dashboard Business-Data API (/api/dashboard/* — replaces Firestore)
   app.use('/api/dashboard', dashboardRouter);
 
