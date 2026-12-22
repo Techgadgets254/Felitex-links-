@@ -33,7 +33,7 @@ import {
 } from './server/authService.ts';
 import {
   buildMikrotikHotspotScript,
-  checkTrialEligibility,
+  checkTrialEligibilityAsync,
   completeHotspotCheckoutByIdAsync,
   failHotspotCheckoutByIdAsync,
   getHotspotCheckoutAsync,
@@ -191,6 +191,7 @@ export async function createServer(): Promise<express.Express> {
           '004_complete_rls_auth_and_persistence.sql',
           '005_phase2_strict_rls_and_indexes.sql',
           '006_phase2b_legacy_parity.sql',
+          '007_lockdown_legacy_identity_tables',
         ];
         const applied = new Set(migrationRows.rows.map((row) => row.version));
         const missing = required.filter((version) => !applied.has(version));
@@ -554,7 +555,7 @@ export async function createServer(): Promise<express.Express> {
     const mac = typeof req.query.mac === 'string' ? req.query.mac.slice(0, 32) : '';
     const deviceId = typeof req.query.deviceId === 'string' ? req.query.deviceId.slice(0, 64) : '';
     const config = await getHotspotConfigAsync();
-    const eligibility = checkTrialEligibility({ macAddress: mac, deviceId });
+    const eligibility = await checkTrialEligibilityAsync({ macAddress: mac, deviceId });
     res.json({
       config: {
         enabled: config.enabled,
