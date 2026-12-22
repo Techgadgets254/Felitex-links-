@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Local runtime snapshots must never enter the public repository
+.fleitexlink-*-store.json
