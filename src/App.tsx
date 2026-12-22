@@ -24,8 +24,6 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { auth, BOOTSTRAP_ADMIN_EMAIL, googleProvider } from './lib/firebase.ts';
 import { apiRequest, downloadAuthenticatedCsv, setCustomerMemoryToken } from './lib/apiClient.ts';
 import {
   createActivityLog,
@@ -119,9 +117,8 @@ function getInitialDarkMode(): boolean {
 export default function App() {
   const [pathname, setPathname] = useState<string>(() => window.location.pathname || '/');
   const [darkMode, setDarkMode] = useState<boolean>(getInitialDarkMode);
-  const [authReady, setAuthReady] = useState(false);
-  const [user, setUser] = useState<User | null>(null);
-  const [authError, setAuthError] = useState('');
+  const [authReady] = useState(true);
+  const [user, setUser] = useState<{ userId: string; email: string; fullName: string; role: string; tenantId: string | null; emailVerified: boolean } | null>(null);
   const [toast, setToast] = useState<{ text: string; tone?: 'info' | 'error' } | null>(null);
 
   const [section, setSection] = useState<AdminSection>('dashboard');
@@ -172,24 +169,14 @@ export default function App() {
     }
   }, [darkMode]);
 
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (nextUser) => {
-      setUser(nextUser);
-      setAuthReady(true);
-    });
-    return unsub;
-  }, []);
-
   const isHotspotRoute = pathname.startsWith('/hotspot');
   const isClientRoute = pathname.startsWith('/client');
   const isPublicAuthRoute =
     pathname === '/register' || pathname === '/login' || pathname === '/forgot-password';
-  const isAdminUser = Boolean(
-    user && user.emailVerified && (user.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
-  );
+  const isAdminUser = Boolean(user && ['platform_owner', 'isp_admin', 'manager', 'technician', 'billing_staff'].includes(user.role));
 
   const loadAllAdminData = useCallback(async () => {
-    if (!auth.currentUser) return;
+    if (!user) return;
     setLoadingData(true);
     try {
       const [custs, pkgs, subs, pays, rcs, tkts, actLogs, stf] = await Promise.all([
@@ -222,11 +209,10 @@ export default function App() {
     } finally {
       setLoadingData(false);
     }
-  }, [showToast]);
+  }, [showToast, user]);
 
   useEffect(() => {
     if (authReady && isAdminUser && !isClientRoute && !isHotspotRoute) {
-      setCustomerMemoryToken(null);
       void loadAllAdminData();
     }
   }, [authReady, isAdminUser, isClientRoute, isHotspotRoute, loadAllAdminData]);
@@ -274,29 +260,26 @@ export default function App() {
             darkMode={darkMode}
             onToggleDarkMode={() => setDarkMode((d) => !d)}
             onNavigatePath={navigatePath}
+            onAuthenticated={(session) => {
+              setUser(session);
+              navigatePath('/');
+            }}
           />
         </ErrorBoundary>
       </MotionConfig>
     );
   }
 
-  const handleAdminGoogleSignIn = async () => {
-    setAuthError('');
-    try {
-      setCustomerMemoryToken(null);
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Google sign-in failed.');
-    }
-  };
-
   const handleSignOut = async () => {
-    await signOut(auth).catch(() => undefined);
+    await apiRequest('/api/saas/auth/logout', { method: 'POST' }).catch(() => undefined);
+    setCustomerMemoryToken(null);
+    setUser(null);
     setCustomers([]);
     setPackages([]);
     setPayments([]);
     setLogs([]);
     setAvatarOpen(false);
+    navigatePath('/login');
   };
 
   const handleSeedStarterData = async () => {
@@ -351,24 +334,13 @@ export default function App() {
                   ISP command workspace
                 </h1>
                 <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                  Sign in with your administrator Google account to manage JTL fiber distribution, MikroTik hAP lite queues, subscribers, and M-Pesa billing.
+                  Sign in with your FleitexLink account to manage your ISP workspace, subscribers, routers, and billing.
                 </p>
               </div>
 
-              {user && !isAdminUser && (
-                <div className="text-xs text-amber-700 dark:text-amber-300 bg-amber-500/10 rounded-2xl p-3 text-left">
-                  Signed in as <span className="font-medium">{user.email}</span>. Administrator routes require{' '}
-                  <span className="font-mono-num">{BOOTSTRAP_ADMIN_EMAIL}</span>. Customers can use the separate portal below.
-                </div>
-              )}
-
-              {authError && (
-                <p className="text-xs text-red-600 dark:text-red-400 bg-red-500/10 rounded-2xl p-3">{authError}</p>
-              )}
-
               <div className="space-y-2.5">
-                <LiquidButton variant="primary" className="w-full" onClick={() => void handleAdminGoogleSignIn()}>
-                  Sign in as Administrator
+                <LiquidButton variant="primary" className="w-full" onClick={() => navigatePath('/login')}>
+                  Sign in with email
                 </LiquidButton>
                 <LiquidButton variant="glass" className="w-full" onClick={() => navigatePath('/hotspot')}>
                   <Zap className="w-4 h-4 text-blue-600 dark:text-blue-400" />
@@ -395,15 +367,6 @@ export default function App() {
                     Operator Login (/login)
                   </button>
                 </div>
-                {user && (
-                  <button
-                    type="button"
-                    onClick={() => void handleSignOut()}
-                    className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] pt-2 cursor-pointer"
-                  >
-                    Sign out of {user.email}
-                  </button>
-                )}
               </div>
             </motion.div>
           </div>
@@ -558,7 +521,7 @@ export default function App() {
                 className="w-9 h-9 rounded-full bg-gradient-to-br from-slate-800 to-slate-600 dark:from-white dark:to-slate-200 text-white dark:text-slate-900 font-display font-semibold text-xs flex items-center justify-center shadow-md cursor-pointer shrink-0"
                 aria-label="Account menu"
               >
-                {getInitials(user.displayName || user.email || 'AD')}
+                {getInitials(user.fullName || user.email || 'AD')}
               </button>
 
               <LiquidButton
@@ -581,7 +544,7 @@ export default function App() {
                     className="liquid-popover absolute right-0 top-12 w-60 rounded-[24px] p-3 z-50 space-y-2"
                   >
                     <div className="px-2 pb-2 border-b border-[var(--glass-stroke)]">
-                      <p className="text-xs font-semibold truncate">{user.displayName || 'Administrator'}</p>
+                      <p className="text-xs font-semibold truncate">{user.fullName || 'Administrator'}</p>
                       <p className="text-[11px] text-[var(--text-muted)] truncate">{user.email}</p>
                     </div>
                     <button

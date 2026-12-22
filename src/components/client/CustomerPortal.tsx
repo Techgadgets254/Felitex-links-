@@ -13,8 +13,6 @@ import {
   Sun,
   Wifi,
 } from 'lucide-react';
-import { signInWithPopup, signOut } from 'firebase/auth';
-import { auth, googleProvider } from '../../lib/firebase.ts';
 import { apiRequest, setCustomerMemoryToken } from '../../lib/apiClient.ts';
 import {
   createTicket,
@@ -47,7 +45,7 @@ interface CustomerSessionInfo {
   accountNumber?: string;
   phone?: string;
   email?: string;
-  provider: 'firebase' | 'customer_password';
+  provider: 'customer_password';
 }
 
 interface CustomerPortalProps {
@@ -130,24 +128,22 @@ export function CustomerPortal({
   }, [initialSubPath, session, onNavigatePath]);
 
   const loadPortalData = async (info: CustomerSessionInfo) => {
-    if (info.provider === 'firebase' && auth.currentUser) {
-      const uid = auth.currentUser.uid;
-      const [cust, pkgs, pays, tkts, notifs] = await Promise.all([
-        fetchMyCustomerRecord(uid).catch(() => null),
-        fetchPackages(true).catch(() => []),
-        fetchPayments(uid).catch(() => []),
-        fetchTickets(uid).catch(() => []),
-        fetchNotifications(uid).catch(() => []),
-      ]);
-      setCustomer(cust);
-      setPackages(pkgs);
-      setPayments(pays);
-      setTickets(tkts);
-      setNotifications(notifs);
-      if (cust) {
-        setPayPhone(cust.phone);
-        setPayAmount(cust.balanceKes > 0 ? cust.balanceKes : cust.monthlyAmountKes);
-      }
+    const uid = info.userId;
+    const [cust, pkgs, pays, tkts, notifs] = await Promise.all([
+      fetchMyCustomerRecord(uid).catch(() => null),
+      fetchPackages(true).catch(() => []),
+      fetchPayments(uid).catch(() => []),
+      fetchTickets(uid).catch(() => []),
+      fetchNotifications(uid).catch(() => []),
+    ]);
+    setCustomer(cust);
+    setPackages(pkgs);
+    setPayments(pays);
+    setTickets(tkts);
+    setNotifications(notifs);
+    if (cust) {
+      setPayPhone(cust.phone);
+      setPayAmount(cust.balanceKes > 0 ? cust.balanceKes : cust.monthlyAmountKes);
     }
   };
 
@@ -185,28 +181,6 @@ export function CustomerPortal({
     }
   };
 
-  const handleGoogleLogin = async () => {
-    setAuthError('');
-    setBusy(true);
-    try {
-      const cred = await signInWithPopup(auth, googleProvider);
-      setCustomerMemoryToken(null);
-      const info: CustomerSessionInfo = {
-        userId: cred.user.uid,
-        fullName: cred.user.displayName || cred.user.email || 'Subscriber',
-        email: cred.user.email || '',
-        provider: 'firebase',
-      };
-      setSession(info);
-      await loadPortalData(info);
-      onNavigatePath('/client/dashboard');
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Google sign-in failed.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleLogout = async () => {
     try {
       await apiRequest('/api/auth/logout', { method: 'POST' });
@@ -214,9 +188,6 @@ export function CustomerPortal({
       // ignore logout errors
     }
     setCustomerMemoryToken(null);
-    if (auth.currentUser) {
-      await signOut(auth).catch(() => undefined);
-    }
     setSession(null);
     setCustomer(null);
     onNavigatePath('/client/login');
@@ -255,18 +226,18 @@ export function CustomerPortal({
     setTicketNotice('');
     setBusy(true);
     try {
-      if (auth.currentUser) {
+      if (session) {
         await createTicket({
           customerId: customer?.id || session?.userId || '',
           customerName: customer?.fullName || session?.fullName || 'Customer',
-          authUid: auth.currentUser.uid,
+          authUid: session.userId,
           subject: ticketForm.subject.trim(),
           message: ticketForm.message.trim(),
           category: ticketForm.category,
           priority: 'normal',
           status: 'open',
         });
-        const next = await fetchTickets(auth.currentUser.uid);
+        const next = await fetchTickets(session.userId);
         setTickets(next);
       }
       setTicketForm({ subject: '', message: '', category: 'connectivity' });
@@ -298,15 +269,15 @@ export function CustomerPortal({
 
   const requestPackageChange = async (pkg: InternetPackage) => {
     setTicketNotice('');
-    if (!auth.currentUser) {
-      setTicketNotice(`Package change requested: ${pkg.name}. Sign in with Google or contact support to finalize.`);
+    if (!session) {
+      setTicketNotice(`Package change requested: ${pkg.name}. Please sign in or contact support.`);
       return;
     }
     try {
       await createTicket({
         customerId: customer?.id || '',
         customerName: customer?.fullName || session?.fullName || 'Customer',
-        authUid: auth.currentUser.uid,
+        authUid: session.userId,
         subject: `Package change request: ${pkg.name}`,
         message: `Please switch my internet service to ${pkg.name} (${pkg.downloadMbps}/${pkg.uploadMbps} Mbps at ${formatKes(pkg.priceKes)}).`,
         category: 'package_change',
@@ -316,7 +287,7 @@ export function CustomerPortal({
       setActiveTab('support');
       onNavigatePath('/client/support');
       setTicketNotice(`Requested switch to ${pkg.name}.`);
-      setTickets(await fetchTickets(auth.currentUser.uid));
+      setTickets(await fetchTickets(session.userId));
     } catch (err) {
       setTicketNotice(err instanceof Error ? err.message : 'Could not send package request.');
     }
@@ -389,17 +360,6 @@ export function CustomerPortal({
               {busy ? 'Signing in...' : 'Sign in to account'}
             </LiquidButton>
           </form>
-
-          <div className="relative flex items-center justify-center">
-            <span className="h-px w-full bg-[var(--glass-stroke)]" />
-            <span className="absolute px-3 text-[11px] text-[var(--text-muted)] bg-transparent backdrop-blur-sm">
-              or
-            </span>
-          </div>
-
-          <LiquidButton variant="glass" className="w-full" onClick={() => void handleGoogleLogin()} disabled={busy}>
-            Continue with Google
-          </LiquidButton>
 
           <div className="pt-2 flex items-center justify-center">
             <button
@@ -481,7 +441,7 @@ export function CustomerPortal({
                   Hello, {customer?.fullName || session.fullName}
                 </h1>
                 <p className="text-xs text-[var(--text-secondary)] font-mono-num mt-0.5">
-                  Account: {customer?.accountNumber || session.accountNumber || 'Linked via Google'}
+                  Account: {customer?.accountNumber || session.accountNumber || 'Not assigned'}
                 </p>
               </div>
               <LiquidButton variant="primary" onClick={() => { setPayError(''); setPayMessage(''); setPayModal(true); }}>
@@ -757,12 +717,7 @@ export function CustomerPortal({
                 <KeyRound className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                 Change account password
               </h2>
-              {session.provider === 'firebase' ? (
-                <p className="text-xs text-[var(--text-secondary)]">
-                  You are signed in with Google. Password management is handled through your Google account.
-                </p>
-              ) : (
-                <form onSubmit={handlePasswordChange} className="space-y-3">
+              <form onSubmit={handlePasswordChange} className="space-y-3">
                   <input
                     type="password"
                     required
@@ -784,8 +739,7 @@ export function CustomerPortal({
                   <LiquidButton type="submit" variant="primary" disabled={busy}>
                     Update password
                   </LiquidButton>
-                </form>
-              )}
+              </form>
             </LiquidCard>
           </div>
         )}

@@ -1,5 +1,3 @@
-import { auth } from './firebase.ts';
-
 let customerMemoryToken: string | null = null;
 
 export function setCustomerMemoryToken(token: string | null) {
@@ -14,10 +12,7 @@ async function getAuthHeader(): Promise<Record<string, string>> {
   if (customerMemoryToken) {
     return { Authorization: `Bearer ${customerMemoryToken}` };
   }
-  const user = auth.currentUser;
-  if (!user) return {};
-  const idToken = await user.getIdToken();
-  return { Authorization: `Bearer ${idToken}` };
+  return {};
 }
 
 export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {

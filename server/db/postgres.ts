@@ -8,7 +8,7 @@ let lastPgError: string | null = null;
 let lastConnectedAt: string | null = null;
 let shuttingDown = false;
 
-const DEFAULT_POOL_MAX = 12;
+const DEFAULT_POOL_MAX = 3;
 const DEFAULT_QUERY_TIMEOUT_MS = 10_000;
 const DEFAULT_STATEMENT_TIMEOUT_MS = 15_000;
 const DEFAULT_IDLE_TX_TIMEOUT_MS = 15_000;
@@ -38,7 +38,8 @@ export function getPostgresPool(): Pool | null {
     const useSsl =
       process.env.PG_SSL === 'true' ||
       (process.env.NODE_ENV === 'production' && process.env.PG_SSL !== 'false');
-    const max = Math.max(1, Math.min(100, Number(process.env.PG_POOL_MAX || DEFAULT_POOL_MAX)));
+    const configuredPoolMax = Number(process.env.PG_POOL_MAX || DEFAULT_POOL_MAX);
+    const max = Math.max(1, Math.min(20, configuredPoolMax));
     const queryTimeoutMs = Math.max(1000, Number(process.env.PG_QUERY_TIMEOUT_MS || DEFAULT_QUERY_TIMEOUT_MS));
     const statementTimeoutMs = Math.max(
       1000,

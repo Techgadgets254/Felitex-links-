@@ -6,3 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Local runtime snapshots must never enter the public repository
+.fleitexlink-*-store.json
+
+# Local runtime snapshot temporary files
+.fleitexlink-runtime-store.json
+.fleitexlink-runtime-store.json.tmp

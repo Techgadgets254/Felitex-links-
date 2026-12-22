@@ -7,7 +7,6 @@ import { TENANT_ASSIGNABLE_ROLES, normalizeRole, type AppRole } from './rbac.ts'
 export interface PersistentAuthAccount {
   id: string;
   tenantId: string | null; // null exclusively for platform_owner
-  firebaseUid?: string;
   email: string;
   phone?: string;
   fullName: string;

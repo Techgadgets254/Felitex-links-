@@ -362,15 +362,20 @@ export const authRepository = {
     const tenantUuid = input.tenantId ? toDeterministicUuid(input.tenantId) : null;
     await withPlatformOwnerTransaction(async (client) => {
       const existing = await client.query(
-        `SELECT id FROM auth_accounts WHERE UPPER(account_number) = $1 OR LOWER(email) = $2 LIMIT 1`,
+        `SELECT id, tenant_id, role FROM auth_accounts
+         WHERE UPPER(account_number) = $1 OR LOWER(email) = $2
+         LIMIT 1 FOR UPDATE`,
         [acct, email]
       );
       if (existing.rows[0]) {
+        if (String(existing.rows[0].tenant_id || '') !== String(tenantUuid || '') || existing.rows[0].role !== 'customer') {
+          throw new Error('This account number or email is already assigned to another ISP tenant or account type.');
+        }
         await client.query(
           `UPDATE auth_accounts
            SET password_salt = $2, password_hash = $3, phone = $4, full_name = $5, updated_at = NOW()
-           WHERE id = $1`,
-          [existing.rows[0].id, input.passwordSalt, input.passwordHash, input.phoneNormalized, input.fullName]
+           WHERE id = $1 AND tenant_id IS NOT DISTINCT FROM $6 AND role = 'customer'`,
+          [existing.rows[0].id, input.passwordSalt, input.passwordHash, input.phoneNormalized, input.fullName, tenantUuid]
         );
       } else {
         await client.query(

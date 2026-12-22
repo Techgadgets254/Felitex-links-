@@ -33,7 +33,7 @@ import {
 } from './server/authService.ts';
 import {
   buildMikrotikHotspotScript,
-  checkTrialEligibility,
+  checkTrialEligibilityAsync,
   completeHotspotCheckoutByIdAsync,
   failHotspotCheckoutByIdAsync,
   getHotspotCheckoutAsync,
@@ -66,7 +66,7 @@ import { dashboardRouter } from './server/dashboardRoutes.ts';
 import { DEFAULT_PLATFORM_TENANT_KEY, legacyRepository } from './server/repositories/legacyRepository.ts';
 import { operationsRepository } from './server/repositories/operationsRepository.ts';
 import { getStorageMode, isPostgresAuthoritative, validateStartupConfig } from './server/config.ts';
-import { checkDatabaseHealth, closePostgresPool, isPostgresConfigured, runMigrations } from './server/db/postgres.ts';
+import { checkDatabaseHealth, closePostgresPool, getPostgresPool, isPostgresConfigured, runMigrations } from './server/db/postgres.ts';
 import { isAdminOrOwner } from './server/rbac.ts';
 
 loadEnv();
@@ -155,7 +155,7 @@ const changePasswordSchema = z.object({
   newPassword: z.string().min(8).max(128),
 });
 
-async function createServer() {
+export async function createServer(): Promise<express.Express> {
   const startup = validateStartupConfig();
   for (const warn of startup.warnings) {
     console.warn(`[startup] ${warn}`);
@@ -175,7 +175,33 @@ async function createServer() {
       }
       console.warn(`[postgres] Connectivity check warning: ${dbHealth.error || 'unreachable'}`);
     } else {
-      const mig = await runMigrations();
+      // Vercel's application role is deliberately DML-only. Schema changes are
+      // applied through Neon migrations, never by a serverless cold start.
+      let mig: { applied: string[]; alreadyApplied: string[] };
+      if (process.env.VERCEL === '1') {
+        const db = getPostgresPool();
+        if (!db) throw new Error('PostgreSQL pool is unavailable.');
+        const migrationRows = await db.query<{ version: string }>(
+          'SELECT version FROM schema_migrations ORDER BY version'
+        );
+        const required = [
+          '001_initial_isp_billing.sql',
+          '002_router_discovery_and_queue.sql',
+          '003_multi_tenant_saas.sql',
+          '004_complete_rls_auth_and_persistence.sql',
+          '005_phase2_strict_rls_and_indexes.sql',
+          '006_phase2b_legacy_parity.sql',
+          '007_lockdown_legacy_identity_tables',
+        ];
+        const applied = new Set(migrationRows.rows.map((row) => row.version));
+        const missing = required.filter((version) => !applied.has(version));
+        if (missing.length) {
+          throw new Error(`Database schema is not ready; missing migrations: ${missing.join(', ')}`);
+        }
+        mig = { applied: [], alreadyApplied: required };
+      } else {
+        mig = await runMigrations();
+      }
       console.log(
         `[postgres] Connected (${dbHealth.latencyMs}ms). Migrations applied: ${mig.applied.length}, existing: ${mig.alreadyApplied.length}.`
       );
@@ -235,13 +261,13 @@ async function createServer() {
     res.json({ session: req.authSession });
   });
 
-  app.post('/api/auth/customer/login', authLimiter, (req, res) => {
+  app.post('/api/auth/customer/login', authLimiter, async (req, res) => {
     const parsed = customerLoginSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Enter your account number or phone and password.' });
       return;
     }
-    const result = createCustomerSession(parsed.data.identifier, parsed.data.password);
+    const result = await createCustomerSession(parsed.data.identifier, parsed.data.password);
     if (!result) {
       res.status(401).json({ error: 'Invalid customer credentials. Ask your ISP administrator to activate your portal password.' });
       return;
@@ -249,7 +275,7 @@ async function createServer() {
     res.json(result);
   });
 
-  app.post('/api/auth/customer/provision', requireAuth, requireAdmin, (req, res) => {
+  app.post('/api/auth/customer/provision', requireAuth, requireAdmin, async (req, res) => {
     const parsed = provisionPortalSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid customer portal credentials payload.' });
@@ -260,8 +286,9 @@ async function createServer() {
       res.status(400).json({ error: 'Use a valid Kenyan phone number (07/01/+254/254).' });
       return;
     }
-    registerOrResetCustomerCredential({
+    await registerOrResetCustomerCredential({
       customerId: parsed.data.customerId,
+      tenantId: req.authSession?.tenantId || DEFAULT_PLATFORM_TENANT_KEY,
       accountNumber: parsed.data.accountNumber,
       phoneNormalized,
       fullName: parsed.data.fullName,
@@ -278,7 +305,7 @@ async function createServer() {
     res.json({ ok: true, accountNumber: parsed.data.accountNumber.toUpperCase() });
   });
 
-  app.post('/api/auth/customer/change-password', requireAuth, authLimiter, (req, res) => {
+  app.post('/api/auth/customer/change-password', requireAuth, authLimiter, async (req, res) => {
     if (req.authSession?.role !== 'customer' || !req.authSession.accountNumber) {
       res.status(400).json({ error: 'Password changes apply to customer credential logins.' });
       return;
@@ -288,7 +315,7 @@ async function createServer() {
       res.status(400).json({ error: 'New password must be at least 8 characters.' });
       return;
     }
-    const outcome = updateCustomerPassword(
+    const outcome = await updateCustomerPassword(
       req.authSession.accountNumber,
       parsed.data.currentPassword,
       parsed.data.newPassword
@@ -528,7 +555,7 @@ async function createServer() {
     const mac = typeof req.query.mac === 'string' ? req.query.mac.slice(0, 32) : '';
     const deviceId = typeof req.query.deviceId === 'string' ? req.query.deviceId.slice(0, 64) : '';
     const config = await getHotspotConfigAsync();
-    const eligibility = checkTrialEligibility({ macAddress: mac, deviceId });
+    const eligibility = await checkTrialEligibilityAsync({ macAddress: mac, deviceId });
     res.json({
       config: {
         enabled: config.enabled,
@@ -835,29 +862,35 @@ async function createServer() {
     }
   }
 
-  const httpServer = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`fleitexLink server listening on http://localhost:${PORT} (storageMode=${getStorageMode()})`);
-  });
-
-  // Graceful shutdown: stop accepting new connections and close PostgreSQL pool cleanly
-  let closing = false;
-  const shutdown = (signal: string) => {
-    if (closing) return;
-    closing = true;
-    console.log(`[shutdown] Received ${signal}; closing HTTP server and PostgreSQL pool...`);
-    httpServer.close(async () => {
-      await closePostgresPool();
-      process.exit(0);
-    });
-    setTimeout(() => {
-      process.exit(1);
-    }, 10_000).unref();
-  };
-  process.on('SIGTERM', () => shutdown('SIGTERM'));
-  process.on('SIGINT', () => shutdown('SIGINT'));
+  return app;
 }
 
-createServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+// Local Node.js development / traditional server entry point.
+// Vercel imports createServer() from api/index.ts and invokes the Express app
+// as a serverless handler, so it must never open its own listening socket there.
+if (process.env.VERCEL !== '1') {
+  createServer()
+    .then((app) => {
+      const httpServer = app.listen(PORT, '0.0.0.0', () => {
+        console.log(`fleitexLink server listening on http://localhost:${PORT} (storageMode=${getStorageMode()})`);
+      });
+
+      let closing = false;
+      const shutdown = (signal: string) => {
+        if (closing) return;
+        closing = true;
+        console.log(`[shutdown] Received ${signal}; closing HTTP server and PostgreSQL pool...`);
+        httpServer.close(async () => {
+          await closePostgresPool();
+          process.exit(0);
+        });
+        setTimeout(() => process.exit(1), 10_000).unref();
+      };
+      process.on('SIGTERM', () => shutdown('SIGTERM'));
+      process.on('SIGINT', () => shutdown('SIGINT'));
+    })
+    .catch((err) => {
+      console.error('Failed to start server:', err);
+      process.exit(1);
+    });
+}

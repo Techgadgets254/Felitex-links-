@@ -1,7 +1,4 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { getApps, getApp, initializeApp } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
+import { randomBytes } from 'node:crypto';
 import {
   authenticateByPassword,
   bootstrapPlatformOwnerFromEnv,
@@ -27,7 +24,7 @@ export interface AuthSession {
   tenantId: string | null;
   emailVerified: boolean;
   accountNumber?: string;
-  provider: 'firebase' | 'password_session';
+  provider: 'password_session';
 }
 
 const BOOTSTRAP_ADMIN_EMAIL = (process.env.PLATFORM_OWNER_EMAIL || 'techgadgetsk@gmail.com').trim().toLowerCase();
@@ -106,31 +103,9 @@ export async function bootstrapPlatformOwnerInPostgres(env: NodeJS.ProcessEnv = 
   return { status: 'created', email };
 }
 
-function loadFirebaseProjectId(): string | null {
-  try {
-    const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (!fs.existsSync(configPath)) return null;
-    const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8')) as { projectId?: string };
-    return parsed.projectId && parsed.projectId !== 'remixed-project-id' ? parsed.projectId : null;
-  } catch {
-    return null;
-  }
-}
-
-export function getFirebaseAdminAuth() {
-  const projectId = loadFirebaseProjectId();
-  if (!projectId) return null;
-  try {
-    const app = getApps().length ? getApp() : initializeApp({ projectId });
-    return getAuth(app);
-  } catch {
-    return null;
-  }
-}
-
 export { hashPassword, verifyPassword };
 
-export function registerOrResetCustomerCredential(input: {
+export async function registerOrResetCustomerCredential(input: {
   customerId: string;
   tenantId?: string | null;
   accountNumber: string;
@@ -139,13 +114,54 @@ export function registerOrResetCustomerCredential(input: {
   email?: string;
   password: string;
 }) {
-  upsertCustomerCredentialAccount({
-    ...input,
-    tenantId: input.tenantId ?? null,
-  });
+  if (isPostgresAuthoritative()) {
+    const { salt, hash } = hashPassword(input.password);
+    await authRepository.upsertCustomerCredential({
+      ...input,
+      tenantId: input.tenantId ?? null,
+      passwordSalt: salt,
+      passwordHash: hash,
+    });
+    return;
+  }
+  upsertCustomerCredentialAccount({ ...input, tenantId: input.tenantId ?? null });
 }
 
-export function createCustomerSession(identifier: string, password: string): { token: string; session: AuthSession } | null {
+export async function createCustomerSession(identifier: string, password: string): Promise<{ token: string; session: AuthSession } | null> {
+  if (isPostgresAuthoritative()) {
+    const account = await authRepository.findByIdentifier(identifier);
+    if (!account || !account.isActive) return null;
+    if (account.lockedUntil && Date.parse(account.lockedUntil) > Date.now()) return null;
+    if (!verifyPassword(password, account.passwordSalt, account.passwordHash)) {
+      const attempts = account.failedLoginAttempts + 1;
+      const lockedUntil = attempts >= 5 ? new Date(Date.now() + 15 * 60 * 1000).toISOString() : null;
+      await authRepository.recordLoginAttempt({ accountId: account.id, success: false, failedAttempts: attempts, lockedUntil });
+      return null;
+    }
+    await authRepository.recordLoginAttempt({ accountId: account.id, success: true });
+    const token = randomBytes(32).toString('hex');
+    await authRepository.createSession({
+      tokenHash: hashToken(token),
+      accountId: account.id,
+      tenantId: account.tenantId,
+      role: account.role,
+      expiresAt: new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString(),
+    });
+    return {
+      token,
+      session: {
+        userId: account.id,
+        email: account.email,
+        phone: account.phone || undefined,
+        fullName: account.fullName,
+        role: account.role,
+        tenantId: account.tenantId,
+        emailVerified: account.emailVerified,
+        accountNumber: account.accountNumber || undefined,
+        provider: 'password_session',
+      },
+    };
+  }
   const res = authenticateByPassword(identifier, password);
   if (!res.ok) return null;
   return {
@@ -164,7 +180,16 @@ export function createCustomerSession(identifier: string, password: string): { t
   };
 }
 
-export function updateCustomerPassword(accountNumber: string, currentPassword: string, newPassword: string) {
+export async function updateCustomerPassword(accountNumber: string, currentPassword: string, newPassword: string) {
+  if (isPostgresAuthoritative()) {
+    const { salt, hash } = hashPassword(newPassword);
+    return authRepository.updatePasswordByAccountNumber(
+      accountNumber,
+      (storedSalt, storedHash) => verifyPassword(currentPassword, storedSalt, storedHash),
+      salt,
+      hash
+    );
+  }
   return updateAccountPasswordByAccountNumber(accountNumber, currentPassword, newPassword);
 }
 
@@ -217,24 +242,5 @@ export async function verifyBearerToken(authHeader?: string): Promise<AuthSessio
     }
   }
 
-  // 2. Verify Firebase ID token for Google sign-in users
-  const adminAuth = getFirebaseAdminAuth();
-  if (!adminAuth) return null;
-  try {
-    const decoded = await adminAuth.verifyIdToken(token);
-    const email = (decoded.email || '').toLowerCase();
-    const isVerified = Boolean(decoded.email_verified);
-    const isPlatformOwner = isVerified && email === BOOTSTRAP_ADMIN_EMAIL;
-    return {
-      userId: decoded.uid,
-      email,
-      fullName: decoded.name || email.split('@')[0] || 'User',
-      role: isPlatformOwner ? 'platform_owner' : 'customer',
-      tenantId: null,
-      emailVerified: isVerified,
-      provider: 'firebase',
-    };
-  } catch {
-    return null;
-  }
+  return null;
 }
