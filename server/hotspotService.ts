@@ -1109,6 +1109,106 @@ export async function listTrialHistoryAsync(limit = 100, tenantId = DEFAULT_PLAT
   return operationsRepository.listTrials(tenantId, limit);
 }
 
+export async function checkTrialEligibilityAsync(input: {
+  tenantId?: string;
+  macAddress?: string;
+  deviceId?: string;
+  phone?: string;
+}): Promise<{
+  eligible: boolean;
+  reason?: string;
+  retryAfterMinutes?: number;
+  macRandomizedWarning?: boolean;
+  activeSession?: HotspotSession;
+}> {
+  if (!isPostgresAuthoritative()) return checkTrialEligibility(input);
+
+  const tenantId = input.tenantId || DEFAULT_PLATFORM_TENANT_KEY;
+  const cfg = await getHotspotConfigAsync(tenantId);
+  const mac = normalizeMac(input.macAddress);
+  const macRandomized = isRandomizedMac(mac);
+  const deviceId = (input.deviceId ||
+    `dev-${crypto.createHash('sha256').update(mac).digest('hex').slice(0, 10)}`).slice(0, 64);
+  const phoneNormalized = input.phone ? normalizeKenyanPhone(input.phone) : null;
+  const now = Date.now();
+
+  // Check durable PostgreSQL sessions first, so a reconnect can resume existing access.
+  const activeSessions = (await listHotspotSessionsAsync(tenantId)).filter(
+    (session) =>
+      (session.status === 'active' || session.status === 'pending_router') &&
+      session.expiresAt > now &&
+      (session.macAddress === mac || session.deviceId === deviceId)
+  );
+  const paidSession = activeSessions.find((session) => session.type === 'paid');
+  if (paidSession) return { eligible: true, activeSession: paidSession };
+
+  if (!cfg.enabled) {
+    return { eligible: false, reason: 'Free trials are currently paused by the administrator.' };
+  }
+
+  const existingSession = activeSessions[0];
+  if (existingSession) {
+    return {
+      eligible: true,
+      activeSession: existingSession,
+      macRandomizedWarning: macRandomized,
+    };
+  }
+
+  const activeTrials = (await listHotspotSessionsAsync(tenantId)).filter(
+    (session) => session.type === 'trial' && session.status === 'active' && session.expiresAt > now
+  ).length;
+  if (activeTrials >= cfg.maxConcurrentTrials) {
+    return {
+      eligible: false,
+      reason: 'Free trial capacity is temporarily full. Choose a package to connect immediately.',
+    };
+  }
+
+  const reidentifyHash = hashIdentifier(`${mac}:${deviceId}:${phoneNormalized || ''}`);
+  const trialHistory = await operationsRepository.listTrials(tenantId, 500);
+  const matching = trialHistory.filter(
+    (row) =>
+      row.deviceMac.toUpperCase() === mac ||
+      row.deviceIdentifier === deviceId ||
+      row.reidentifyHash === reidentifyHash ||
+      Boolean(phoneNormalized && row.verifiedPhone === phoneNormalized)
+  );
+
+  if (matching.length > 0) {
+    // listTrials is ordered newest-first by trial_started_at.
+    const mostRecent = matching[0];
+    const startedMs = Date.parse(mostRecent.trialStartedAt);
+    const cooldownMs = cfg.cooldownHours * 60 * 60 * 1000;
+    if (cfg.cooldownHours === 0) {
+      return {
+        eligible: false,
+        reason: 'This device has already used its complimentary Wi-Fi trial.',
+        macRandomizedWarning: macRandomized,
+      };
+    }
+    const elapsed = now - startedMs;
+    if (elapsed < cooldownMs) {
+      return {
+        eligible: false,
+        reason: 'This device already used its free trial recently. Choose a package to continue browsing.',
+        retryAfterMinutes: Math.ceil((cooldownMs - elapsed) / 60000),
+        macRandomizedWarning: macRandomized,
+      };
+    }
+  }
+
+  if (macRandomized && cfg.macRandomizationPolicy === 'require_phone_if_random' && !phoneNormalized) {
+    return {
+      eligible: true,
+      macRandomizedWarning: true,
+      reason: 'Randomized MAC detected — verify your phone number to activate your free trial.',
+    };
+  }
+
+  return { eligible: true, macRandomizedWarning: macRandomized };
+}
+
 export async function startHotspotTrialAsync(input: {
   tenantId?: string;
   macAddress?: string;
@@ -1130,23 +1230,34 @@ export async function startHotspotTrialAsync(input: {
     return { ok: false as const, status: 400, error: 'Please provide a valid phone number to start your free trial.' };
   }
 
-  const reidHash = hashIdentifier(`${mac}:${deviceId}:${phoneNormalized || ''}`);
-  const trials = await operationsRepository.listTrials(tenantId, 200);
-  const now = Date.now();
-  const matched = trials.find(
-    (t) =>
-      t.deviceMac.toUpperCase() === mac ||
-      t.deviceIdentifier === deviceId ||
-      t.reidentifyHash === reidHash ||
-      (phoneNormalized && t.verifiedPhone === phoneNormalized)
-  );
-  if (matched) {
-    const cooldownMs = cfg.cooldownHours * 3600_000;
-    const elapsed = now - new Date(matched.trialStartedAt).getTime();
-    if (cfg.cooldownHours === 0 || elapsed < cooldownMs) {
-      return { ok: false as const, status: 429, error: 'This device has already used its free trial window.' };
-    }
+  const eligibility = await checkTrialEligibilityAsync({
+    tenantId,
+    macAddress: mac,
+    deviceId,
+    phone: phoneNormalized || undefined,
+  });
+  if (eligibility.activeSession) {
+    const remainingSeconds = Math.max(
+      0,
+      Math.floor((eligibility.activeSession.expiresAt - Date.now()) / 1000)
+    );
+    return {
+      ok: true as const,
+      session: eligibility.activeSession,
+      remainingSeconds,
+      reused: true,
+    };
   }
+  if (!eligibility.eligible) {
+    return {
+      ok: false as const,
+      status: 429,
+      error: eligibility.reason || 'This device is not eligible for another free trial.',
+    };
+  }
+
+  const reidHash = hashIdentifier(`${mac}:${deviceId}:${phoneNormalized || ''}`);
+  const now = Date.now();
 
   const durationMs = cfg.trialDurationMinutes * 60_000;
   const startedIso = new Date(now).toISOString();
