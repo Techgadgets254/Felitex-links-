@@ -155,7 +155,7 @@ const changePasswordSchema = z.object({
   newPassword: z.string().min(8).max(128),
 });
 
-async function createServer() {
+export async function createServer(): Promise<express.Express> {
   const startup = validateStartupConfig();
   for (const warn of startup.warnings) {
     console.warn(`[startup] ${warn}`);
@@ -835,29 +835,35 @@ async function createServer() {
     }
   }
 
-  const httpServer = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`fleitexLink server listening on http://localhost:${PORT} (storageMode=${getStorageMode()})`);
-  });
-
-  // Graceful shutdown: stop accepting new connections and close PostgreSQL pool cleanly
-  let closing = false;
-  const shutdown = (signal: string) => {
-    if (closing) return;
-    closing = true;
-    console.log(`[shutdown] Received ${signal}; closing HTTP server and PostgreSQL pool...`);
-    httpServer.close(async () => {
-      await closePostgresPool();
-      process.exit(0);
-    });
-    setTimeout(() => {
-      process.exit(1);
-    }, 10_000).unref();
-  };
-  process.on('SIGTERM', () => shutdown('SIGTERM'));
-  process.on('SIGINT', () => shutdown('SIGINT'));
+  return app;
 }
 
-createServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+// Local Node.js development / traditional server entry point.
+// Vercel imports createServer() from api/index.ts and invokes the Express app
+// as a serverless handler, so it must never open its own listening socket there.
+if (process.env.VERCEL !== '1') {
+  createServer()
+    .then((app) => {
+      const httpServer = app.listen(PORT, '0.0.0.0', () => {
+        console.log(`fleitexLink server listening on http://localhost:${PORT} (storageMode=${getStorageMode()})`);
+      });
+
+      let closing = false;
+      const shutdown = (signal: string) => {
+        if (closing) return;
+        closing = true;
+        console.log(`[shutdown] Received ${signal}; closing HTTP server and PostgreSQL pool...`);
+        httpServer.close(async () => {
+          await closePostgresPool();
+          process.exit(0);
+        });
+        setTimeout(() => process.exit(1), 10_000).unref();
+      };
+      process.on('SIGTERM', () => shutdown('SIGTERM'));
+      process.on('SIGINT', () => shutdown('SIGINT'));
+    })
+    .catch((err) => {
+      console.error('Failed to start server:', err);
+      process.exit(1);
+    });
+}
