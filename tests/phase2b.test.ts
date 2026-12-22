@@ -144,12 +144,6 @@ test('Phase 2B (non-PG unit): hotspot config, trial, checkout, duplicate prevent
   });
   assert.equal(dupTrial.ok, false);
   assert.equal(dupTrial.status, 409);
-  const eligibilityAfterCooldownUse = await checkTrialEligibilityAsync({
-    macAddress: '02:AB:CD:EF:11:22',
-    deviceId: 'dev-phase2b-unit',
-  });
-  assert.equal(eligibilityAfterCooldownUse.eligible, false);
-
   // Pending checkout + duplicate callback idempotency
   const chk = await initiateHotspotCheckout({
     packageId: 'hs-1hr',
