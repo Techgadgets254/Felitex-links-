@@ -1,0 +1,23 @@
+[Unit]
+Description=fleitexLink Local MikroTik Connector
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=fleitexlink
+Group=fleitexlink
+EnvironmentFile=/etc/fleitexlink/agent.env
+ExecStart=/usr/bin/python3 /opt/fleitexlink/fleitexlink_agent.py
+Restart=always
+RestartSec=8
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/fleitexlink
+LockPersonality=true
+MemoryDenyWriteExecute=true
+
+[Install]
+WantedBy=multi-user.target
