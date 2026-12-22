@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { withPlatformOwnerTransaction, withTenantTransaction } from './db/postgres.ts';
+import { verifyBearerToken } from './authService.ts';
 
 export const routerAgentRouter = Router();
 
@@ -43,7 +44,7 @@ async function authenticateAgent(authorization: string | undefined) {
 
 // ISP administrator: issue a one-time connector token for a router.
 routerAgentRouter.post('/register', async (req, res) => {
-  const session = req.authSession;
+  const session = await verifyBearerToken(req.headers.authorization);
   if (!session || !['platform_owner', 'isp_admin'].includes(session.role)) {
     res.status(403).json({ error: 'ISP administrator access required.' });
     return;
@@ -94,7 +95,7 @@ routerAgentRouter.post('/register', async (req, res) => {
 
 // ISP administrator: enqueue only the currently supported safe, read-only operations.
 routerAgentRouter.post('/jobs', async (req, res) => {
-  const session = req.authSession;
+  const session = await verifyBearerToken(req.headers.authorization);
   if (!session || !['platform_owner', 'isp_admin'].includes(session.role) || !session.tenantId) {
     res.status(403).json({ error: 'ISP administrator access required.' });
     return;
