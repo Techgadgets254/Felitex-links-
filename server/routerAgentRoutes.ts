@@ -1,0 +1,226 @@
+import { Router } from 'express';
+import { createHash, randomBytes } from 'node:crypto';
+import { z } from 'zod';
+import { withPlatformOwnerTransaction, withTenantTransaction } from './db/postgres.ts';
+
+export const routerAgentRouter = Router();
+
+const registerSchema = z.object({
+  routerId: z.string().min(1).max(128),
+  name: z.string().trim().min(2).max(80).default('Ubuntu Router Connector'),
+});
+const jobSchema = z.object({
+  routerId: z.string().min(1).max(128),
+  jobType: z.enum(['health_check', 'readonly_discovery']),
+});
+const resultSchema = z.object({
+  jobId: z.string().uuid(),
+  ok: z.boolean(),
+  result: z.record(z.string(), z.unknown()).optional(),
+  error: z.string().max(1000).optional(),
+});
+const heartbeatSchema = z.object({
+  version: z.string().max(40).optional(),
+});
+
+function tokenHash(token: string): string {
+  return createHash('sha256').update(token, 'utf8').digest('hex');
+}
+
+async function authenticateAgent(authorization: string | undefined) {
+  const match = /^Bearer ([A-Za-z0-9_-]{40,120})$/.exec(authorization || '');
+  if (!match) return null;
+  const hash = tokenHash(match[1]);
+  return withPlatformOwnerTransaction(async (client) => {
+    const found = await client.query(
+      `SELECT id, tenant_id, router_id, status FROM router_agents
+       WHERE token_hash = $1 AND revoked_at IS NULL LIMIT 1`,
+      [hash],
+    );
+    return found.rows[0] || null;
+  });
+}
+
+// ISP administrator: issue a one-time connector token for a router.
+routerAgentRouter.post('/register', async (req, res) => {
+  const session = req.authSession;
+  if (!session || !['platform_owner', 'isp_admin'].includes(session.role)) {
+    res.status(403).json({ error: 'ISP administrator access required.' });
+    return;
+  }
+  const parsed = registerSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Provide a valid router ID and connector name.' });
+    return;
+  }
+  const tenantId = session.tenantId;
+  if (!tenantId) {
+    res.status(400).json({ error: 'A tenant must be selected before registering a router agent.' });
+    return;
+  }
+  const token = randomBytes(36).toString('base64url');
+  const hash = tokenHash(token);
+  try {
+    const agent = await withTenantTransaction({ tenantId }, async (client) => {
+      const router = await client.query(
+        `SELECT id FROM routers
+         WHERE tenant_id = $1 AND (id::text = $2 OR legacy_id = $2) AND revoked_at IS NULL
+         LIMIT 1`,
+        [tenantId, parsed.data.routerId],
+      );
+      if (!router.rows[0]) throw new Error('Router not found in this ISP account.');
+      const routerUuid = String(router.rows[0].id);
+      const saved = await client.query(
+        `INSERT INTO router_agents (tenant_id, router_id, name, token_hash, status)
+         VALUES ($1,$2,$3,$4,'pending')
+         ON CONFLICT (router_id) DO UPDATE SET
+           name = EXCLUDED.name, token_hash = EXCLUDED.token_hash,
+           status = 'pending', last_seen_at = NULL, revoked_at = NULL,
+           agent_version = NULL
+         RETURNING id, router_id, status`,
+        [tenantId, routerUuid, parsed.data.name, hash],
+      );
+      return saved.rows[0];
+    });
+    res.status(201).json({
+      agent: { id: agent.id, routerId: agent.router_id, status: agent.status },
+      token,
+      warning: 'Copy this token now. It is shown once and cannot be retrieved later.',
+    });
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to register connector.' });
+  }
+});
+
+// ISP administrator: enqueue only the currently supported safe, read-only operations.
+routerAgentRouter.post('/jobs', async (req, res) => {
+  const session = req.authSession;
+  if (!session || !['platform_owner', 'isp_admin'].includes(session.role) || !session.tenantId) {
+    res.status(403).json({ error: 'ISP administrator access required.' });
+    return;
+  }
+  const parsed = jobSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid read-only router job.' });
+    return;
+  }
+  try {
+    const job = await withTenantTransaction({ tenantId: session.tenantId }, async (client) => {
+      const found = await client.query(
+        `SELECT id FROM routers WHERE tenant_id = $1
+         AND (id::text = $2 OR legacy_id = $2) AND revoked_at IS NULL LIMIT 1`,
+        [session.tenantId, parsed.data.routerId],
+      );
+      if (!found.rows[0]) throw new Error('Router not found in this ISP account.');
+      const routerId = String(found.rows[0].id);
+      const agent = await client.query(
+        `SELECT id FROM router_agents
+         WHERE tenant_id = $1 AND router_id = $2 AND revoked_at IS NULL`,
+        [session.tenantId, routerId],
+      );
+      if (!agent.rows[0]) throw new Error('Register the Ubuntu connector for this router first.');
+      const inserted = await client.query(
+        `INSERT INTO router_agent_jobs (tenant_id, router_id, agent_id, job_type)
+         VALUES ($1,$2,$3,$4) RETURNING id, status, job_type, created_at`,
+        [session.tenantId, routerId, agent.rows[0].id, parsed.data.jobType],
+      );
+      return inserted.rows[0];
+    });
+    res.status(201).json({ job });
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to queue router job.' });
+  }
+});
+
+// Connector heartbeat. Agent credentials are bearer tokens stored only as hashes in Neon.
+routerAgentRouter.post('/heartbeat', async (req, res) => {
+  const agent = await authenticateAgent(req.headers.authorization);
+  if (!agent || agent.status === 'revoked') {
+    res.status(401).json({ error: 'Invalid or revoked connector token.' });
+    return;
+  }
+  const parsed = heartbeatSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid heartbeat payload.' });
+    return;
+  }
+  await withPlatformOwnerTransaction(async (client) => {
+    await client.query(
+      `UPDATE router_agents SET status='online', last_seen_at=NOW(),
+       last_ip=NULLIF($2,'')::inet, agent_version=$3
+       WHERE id=$1 AND revoked_at IS NULL`,
+      [agent.id, req.ip || '', parsed.data.version || null],
+    );
+  });
+  res.json({ ok: true, serverTime: new Date().toISOString() });
+});
+
+// Connector claims one leased job at a time. Expired leases are safely reclaimable.
+routerAgentRouter.get('/jobs/next', async (req, res) => {
+  const agent = await authenticateAgent(req.headers.authorization);
+  if (!agent || agent.status === 'revoked') {
+    res.status(401).json({ error: 'Invalid or revoked connector token.' });
+    return;
+  }
+  const job = await withPlatformOwnerTransaction(async (client) => {
+    await client.query(
+      `UPDATE router_agent_jobs SET status='queued', lease_expires_at=NULL,
+       updated_at=NOW(), last_error='Previous connector lease expired.'
+       WHERE agent_id=$1 AND status='leased' AND lease_expires_at < NOW()`,
+      [agent.id],
+    );
+    const claimed = await client.query(
+      `WITH candidate AS (
+         SELECT id FROM router_agent_jobs
+         WHERE agent_id=$1 AND attempts < max_attempts
+           AND (status='queued' OR (status='leased' AND lease_expires_at < NOW()))
+         ORDER BY created_at ASC FOR UPDATE SKIP LOCKED LIMIT 1
+       )
+       UPDATE router_agent_jobs j SET status='leased', attempts=j.attempts+1,
+         lease_expires_at=NOW()+INTERVAL '90 seconds', updated_at=NOW()
+       FROM candidate c WHERE j.id=c.id
+       RETURNING j.id, j.job_type, j.payload, j.attempts`,
+      [agent.id],
+    );
+    return claimed.rows[0] || null;
+  });
+  res.json({ job: job || null, pollAfterSeconds: 5 });
+});
+
+// Connector reports a bounded result; it cannot report against another agent's jobs.
+routerAgentRouter.post('/jobs/result', async (req, res) => {
+  const agent = await authenticateAgent(req.headers.authorization);
+  if (!agent || agent.status === 'revoked') {
+    res.status(401).json({ error: 'Invalid or revoked connector token.' });
+    return;
+  }
+  const parsed = resultSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid job result.' });
+    return;
+  }
+  const serialized = JSON.stringify(parsed.data.result || {});
+  if (serialized.length > 48_000) {
+    res.status(413).json({ error: 'Job result exceeds the allowed size.' });
+    return;
+  }
+  const updated = await withPlatformOwnerTransaction(async (client) => {
+    const result = await client.query(
+      `UPDATE router_agent_jobs SET
+         status=CASE WHEN $3::boolean THEN 'succeeded'
+                     WHEN attempts < max_attempts THEN 'queued' ELSE 'failed' END,
+         result=CASE WHEN $3::boolean THEN $4::jsonb ELSE result END,
+         last_error=CASE WHEN $3::boolean THEN NULL ELSE LEFT(COALESCE($5,'Connector reported failure.'),1000) END,
+         lease_expires_at=NULL, updated_at=NOW()
+       WHERE id=$1 AND agent_id=$2 AND status='leased'
+       RETURNING id,status`,
+      [parsed.data.jobId, agent.id, parsed.data.ok, serialized, parsed.data.error || null],
+    );
+    return result.rows[0] || null;
+  });
+  if (!updated) {
+    res.status(409).json({ error: 'Job lease not found or already completed.' });
+    return;
+  }
+  res.json({ ok: true, job: updated });
+});
