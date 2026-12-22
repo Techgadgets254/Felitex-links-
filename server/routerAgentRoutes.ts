@@ -8,6 +8,7 @@ export const routerAgentRouter = Router();
 
 const registerSchema = z.object({
   routerId: z.string().min(1).max(128),
+  tenantId: z.string().uuid().optional(),
   name: z.string().trim().min(2).max(80).default('Ubuntu Router Connector'),
 });
 const jobSchema = z.object({
@@ -54,9 +55,9 @@ routerAgentRouter.post('/register', async (req, res) => {
     res.status(400).json({ error: 'Provide a valid router ID and connector name.' });
     return;
   }
-  const tenantId = session.tenantId;
-  if (!tenantId) {
-    res.status(400).json({ error: 'A tenant must be selected before registering a router agent.' });
+  const tenantId = session.role === 'platform_owner' ? parsed.data.tenantId : session.tenantId;
+  if (!tenantId || (session.role !== 'platform_owner' && tenantId !== session.tenantId)) {
+    res.status(400).json({ error: 'A valid tenant ID is required for this router registration.' });
     return;
   }
   const token = randomBytes(36).toString('base64url');
