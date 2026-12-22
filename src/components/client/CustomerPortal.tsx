@@ -717,7 +717,7 @@ export function CustomerPortal({
                 <KeyRound className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                 Change account password
               </h2>
-              <form onSubmit={handlePasswordChange className="space-y-3">
+              <form onSubmit={handlePasswordChange} className="space-y-3">
                   <input
                     type="password"
                     required
