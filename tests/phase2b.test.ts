@@ -14,6 +14,7 @@ import { Pool } from 'pg';
 import { resolveAuthorizedTenantId } from '../server/dashboardRoutes.ts';
 import { bootstrapPlatformOwnerInPostgres } from '../server/authService.ts';
 import {
+  checkTrialEligibilityAsync,
   completeHotspotCheckoutById,
   getHotspotConfig,
   getHotspotSessionStatus,
@@ -120,6 +121,13 @@ test('Phase 2B (non-PG unit): hotspot config, trial, checkout, duplicate prevent
   assert.equal(st.session?.status, 'active');
   assert.ok(st.remainingSeconds > 0);
 
+  const eligibilityWhileActive = await checkTrialEligibilityAsync({
+    macAddress: '02:AB:CD:EF:11:22',
+    deviceId: 'dev-phase2b-unit',
+  });
+  assert.equal(eligibilityWhileActive.eligible, true);
+  assert.equal(eligibilityWhileActive.activeSession?.id, trial.session.id);
+
   // Calling startHotspotTrial while active resumes the exact same session (no duplicate minted)
   const resumedTrial = startHotspotTrial({
     macAddress: '02:AB:CD:EF:11:22',
@@ -136,6 +144,11 @@ test('Phase 2B (non-PG unit): hotspot config, trial, checkout, duplicate prevent
   });
   assert.equal(dupTrial.ok, false);
   assert.equal(dupTrial.status, 409);
+  const eligibilityAfterCooldownUse = await checkTrialEligibilityAsync({
+    macAddress: '02:AB:CD:EF:11:22',
+    deviceId: 'dev-phase2b-unit',
+  });
+  assert.equal(eligibilityAfterCooldownUse.eligible, false);
 
   // Pending checkout + duplicate callback idempotency
   const chk = await initiateHotspotCheckout({
@@ -160,6 +173,17 @@ test('Phase 2B (non-PG unit): hotspot config, trial, checkout, duplicate prevent
     lastError: 'Simulated offline test',
   });
   assert.ok(listActivationQueue().some((q) => q.id === qItem.id));
+});
+
+test('Phase 2B: captive portal uses async trial eligibility and runtime JSON store is gitignored', () => {
+  const server = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+  assert.ok(server.includes('checkTrialEligibilityAsync'));
+  assert.match(server, /await checkTrialEligibilityAsync\(\{ macAddress: mac, deviceId \}\)/);
+  assert.equal(server.includes('checkTrialEligibility({ macAddress: mac, deviceId })'), false);
+
+  const ignore = fs.readFileSync(path.resolve(process.cwd(), '.gitignore'), 'utf8');
+  assert.ok(ignore.includes('.fleitexlink-runtime-store.json'));
+  assert.ok(ignore.includes('.fleitexlink-runtime-store.json.tmp'));
 });
 
 test('Phase 2B: migration 006 enforces strict RLS and importer covers all 26 business tables', () => {
