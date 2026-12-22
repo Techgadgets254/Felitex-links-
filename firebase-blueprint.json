@@ -1,0 +1,227 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted administrator access record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "technician", "billing", "support"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "createdAt"]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Staff account with role-based permissions.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "technician", "billing", "support"] },
+        "permissions": { "type": "array", "description": "Bounded list of permission keys (max 10)." },
+        "status": { "type": "string", "enum": ["active", "invited", "suspended"] },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "email", "role", "status", "ownerId", "createdAt"]
+    },
+    "InternetPackage": {
+      "title": "InternetPackage",
+      "description": "ISP bandwidth subscription package.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "downloadMbps": { "type": "number" },
+        "uploadMbps": { "type": "number" },
+        "priceKes": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationMinutes": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 40 },
+        "billingCycle": { "type": "string", "enum": ["hourly", "daily", "weekly", "monthly", "custom"] },
+        "description": { "type": "string", "maxLength": 320 },
+        "available": { "type": "boolean" },
+        "dataAllowanceGb": { "type": "number" },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "downloadMbps", "uploadMbps", "priceKes", "durationDays", "billingCycle", "available", "ownerId", "createdAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "ISP subscriber record including location, MikroTik assignment, and billing status.",
+      "type": "object",
+      "properties": {
+        "accountNumber": { "type": "string", "pattern": "^[A-Z0-9\\-]+$", "maxLength": 32 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "pattern": "^(\\+?254|0)[17][0-9]{8}$", "maxLength": 16 },
+        "email": { "type": "string", "maxLength": 160 },
+        "location": { "type": "string", "maxLength": 160 },
+        "estate": { "type": "string", "maxLength": 100 },
+        "installationDate": { "type": "string", "maxLength": 32 },
+        "packageId": { "type": "string", "maxLength": 128 },
+        "packageName": { "type": "string", "maxLength": 80 },
+        "monthlyAmountKes": { "type": "number" },
+        "routerMac": { "type": "string", "maxLength": 32 },
+        "ipAddress": { "type": "string", "maxLength": 45 },
+        "connectionMethod": { "type": "string", "enum": ["PPPoE", "Static IP", "DHCP", "Hotspot"] },
+        "switchPort": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["active", "suspended", "overdue", "pending", "disconnected"] },
+        "balanceKes": { "type": "number" },
+        "expiryDate": { "type": "string", "maxLength": 40 },
+        "dataUsedGb": { "type": "number" },
+        "downloadMbps": { "type": "number" },
+        "uploadMbps": { "type": "number" },
+        "authUid": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["accountNumber", "fullName", "phone", "packageName", "monthlyAmountKes", "connectionMethod", "status", "balanceKes", "ownerId", "createdAt"]
+    },
+    "Subscription": {
+      "title": "Subscription",
+      "description": "Recurring Wi-Fi subscription record.",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "packageId": { "type": "string", "maxLength": 128 },
+        "packageName": { "type": "string", "maxLength": 80 },
+        "amountKes": { "type": "number" },
+        "startDate": { "type": "string", "maxLength": 40 },
+        "endDate": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["active", "expired", "pending", "cancelled"] },
+        "autoRenew": { "type": "boolean" },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerId", "customerName", "packageName", "amountKes", "startDate", "endDate", "status", "ownerId", "createdAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "M-Pesa and manual billing payment entry.",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "accountNumber": { "type": "string", "maxLength": 32 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "amountKes": { "type": "number" },
+        "mpesaReceipt": { "type": "string", "maxLength": 40 },
+        "method": { "type": "string", "enum": ["mpesa", "cash", "bank"] },
+        "status": { "type": "string", "enum": ["completed", "pending", "failed"] },
+        "reference": { "type": "string", "maxLength": 80 },
+        "authUid": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerId", "customerName", "amountKes", "method", "status", "ownerId", "createdAt"]
+    },
+    "RouterConfig": {
+      "title": "RouterConfig",
+      "description": "Non-secret MikroTik router connection metadata (passwords stay server-side).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "host": { "type": "string", "maxLength": 120 },
+        "apiPort": { "type": "number" },
+        "protocol": { "type": "string", "enum": ["api", "api-ssl", "rest"] },
+        "username": { "type": "string", "maxLength": 64 },
+        "location": { "type": "string", "maxLength": 120 },
+        "wanInterface": { "type": "string", "maxLength": 64 },
+        "uplinkProvider": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["online", "offline", "degraded", "unverified"] },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "host", "apiPort", "protocol", "location", "status", "ownerId", "createdAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Customer support ticket and admin resolution state.",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "authUid": { "type": "string", "maxLength": 128 },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 1500 },
+        "category": { "type": "string", "enum": ["connectivity", "billing", "package_change", "hardware", "other"] },
+        "priority": { "type": "string", "enum": ["low", "normal", "high"] },
+        "status": { "type": "string", "enum": ["open", "in_progress", "resolved", "closed"] },
+        "reply": { "type": "string", "maxLength": 1500 },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerName", "subject", "message", "category", "priority", "status", "ownerId", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Audit log for payments, activations, disconnections, and MikroTik router events.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["payment", "activation", "disconnection", "alert", "router", "package", "ticket"] },
+        "title": { "type": "string", "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 400 },
+        "severity": { "type": "string", "enum": ["info", "success", "warning", "critical"] },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "title", "description", "severity", "ownerId", "createdAt"]
+    },
+    "BandwidthLog": {
+      "title": "BandwidthLog",
+      "description": "Time-series snapshot of WAN and LAN interface traffic.",
+      "type": "object",
+      "properties": {
+        "interfaceName": { "type": "string", "maxLength": 64 },
+        "downloadMbps": { "type": "number" },
+        "uploadMbps": { "type": "number" },
+        "cpuPercent": { "type": "number" },
+        "memoryPercent": { "type": "number" },
+        "recordedLabel": { "type": "string", "maxLength": 40 },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["interfaceName", "downloadMbps", "uploadMbps", "ownerId", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Customer-facing service alert or billing notification.",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string", "maxLength": 128 },
+        "authUid": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 140 },
+        "message": { "type": "string", "maxLength": 400 },
+        "type": { "type": "string", "enum": ["billing", "service", "maintenance", "package"] },
+        "read": { "type": "boolean" },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "type", "read", "ownerId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": { "schema": { "$ref": "#/entities/AdminUser" }, "description": "Admin ACL lookup documents." },
+    "/staff/{staffId}": { "schema": { "$ref": "#/entities/StaffMember" }, "description": "Staff accounts and permissions." },
+    "/packages/{packageId}": { "schema": { "$ref": "#/entities/InternetPackage" }, "description": "Internet packages offered to customers." },
+    "/customers/{customerId}": { "schema": { "$ref": "#/entities/Customer" }, "description": "Subscriber PII and network assignments." },
+    "/subscriptions/{subscriptionId}": { "schema": { "$ref": "#/entities/Subscription" }, "description": "Active and historical subscriptions." },
+    "/payments/{paymentId}": { "schema": { "$ref": "#/entities/Payment" }, "description": "M-Pesa and cash/bank payment records." },
+    "/routerConfigs/{configId}": { "schema": { "$ref": "#/entities/RouterConfig" }, "description": "Non-secret MikroTik router configuration metadata." },
+    "/tickets/{ticketId}": { "schema": { "$ref": "#/entities/SupportTicket" }, "description": "Customer support tickets." },
+    "/activityLogs/{logId}": { "schema": { "$ref": "#/entities/ActivityLog" }, "description": "Network, billing, and subscriber audit events." },
+    "/bandwidthLogs/{logId}": { "schema": { "$ref": "#/entities/BandwidthLog" }, "description": "Interface bandwidth history for charts and CSV export." },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "Customer service notifications." }
+  }
+}

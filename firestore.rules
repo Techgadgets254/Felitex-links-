@@ -1,0 +1,365 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'techgadgetsk@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptNumber(data, key, minVal, maxVal) {
+      return !(key in data) || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    // Connection probe doc (read-only ping)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Entity validation blueprints
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['email', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'displayName', 'role', 'createdAt']) &&
+        isNonEmptyString(data.email, 160) &&
+        isOptString(data, 'displayName', 120) &&
+        data.role in ['super_admin', 'admin', 'technician', 'billing', 'support'] &&
+        data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidStaff(data) {
+      return data.keys().hasAll(['fullName', 'email', 'role', 'status', 'ownerId', 'createdAt']) &&
+        data.keys().hasOnly(['fullName', 'email', 'phone', 'role', 'permissions', 'status', 'ownerId', 'createdAt', 'updatedAt']) &&
+        isNonEmptyString(data.fullName, 120) &&
+        isNonEmptyString(data.email, 160) &&
+        isOptString(data, 'phone', 20) &&
+        data.role in ['super_admin', 'admin', 'technician', 'billing', 'support'] &&
+        (!( 'permissions' in data ) || (data.permissions is list && data.permissions.size() <= 10 && (data.permissions.size() == 0 || data.permissions[0] is string))) &&
+        data.status in ['active', 'invited', 'suspended'] &&
+        isValidId(data.ownerId) &&
+        data.createdAt is string && data.createdAt.size() <= 40 &&
+        isOptString(data, 'updatedAt', 40);
+    }
+
+    function isValidPackage(data) {
+      return data.keys().hasAll(['name', 'downloadMbps', 'uploadMbps', 'priceKes', 'durationDays', 'billingCycle', 'available', 'ownerId', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'downloadMbps', 'uploadMbps', 'priceKes', 'durationDays', 'durationMinutes', 'durationLabel', 'billingCycle', 'description', 'available', 'dataAllowanceGb', 'ownerId', 'createdAt', 'updatedAt']) &&
+        isNonEmptyString(data.name, 80) &&
+        data.downloadMbps is number && data.downloadMbps > 0 && data.downloadMbps <= 10000 &&
+        data.uploadMbps is number && data.uploadMbps > 0 && data.uploadMbps <= 10000 &&
+        data.priceKes is number && data.priceKes >= 0 && data.priceKes <= 1000000 &&
+        data.durationDays is number && data.durationDays >= 0 && data.durationDays <= 366 &&
+        isOptNumber(data, 'durationMinutes', 1, 527040) &&
+        isOptString(data, 'durationLabel', 40) &&
+        data.billingCycle in ['hourly', 'daily', 'weekly', 'monthly', 'custom'] &&
+        isOptString(data, 'description', 320) &&
+        data.available is bool &&
+        isOptNumber(data, 'dataAllowanceGb', 0, 100000) &&
+        isValidId(data.ownerId) &&
+        data.createdAt is string && data.createdAt.size() <= 40 &&
+        isOptString(data, 'updatedAt', 40);
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll(['accountNumber', 'fullName', 'phone', 'packageName', 'monthlyAmountKes', 'connectionMethod', 'status', 'balanceKes', 'ownerId', 'createdAt']) &&
+        data.keys().hasOnly(['accountNumber', 'fullName', 'phone', 'email', 'location', 'estate', 'installationDate', 'packageId', 'packageName', 'monthlyAmountKes', 'routerMac', 'ipAddress', 'connectionMethod', 'switchPort', 'status', 'balanceKes', 'expiryDate', 'dataUsedGb', 'downloadMbps', 'uploadMbps', 'authUid', 'ownerId', 'createdAt', 'updatedAt']) &&
+        isNonEmptyString(data.accountNumber, 32) &&
+        data.accountNumber.matches('^[A-Z0-9\\-]+$') &&
+        isNonEmptyString(data.fullName, 120) &&
+        isNonEmptyString(data.phone, 16) &&
+        data.phone.matches('^(\\+?254|0)[17][0-9]{8}$') &&
+        isOptString(data, 'email', 160) &&
+        isOptString(data, 'location', 160) &&
+        isOptString(data, 'estate', 100) &&
+        isOptString(data, 'installationDate', 32) &&
+        isOptString(data, 'packageId', 128) &&
+        isNonEmptyString(data.packageName, 80) &&
+        data.monthlyAmountKes is number && data.monthlyAmountKes >= 0 && data.monthlyAmountKes <= 1000000 &&
+        isOptString(data, 'routerMac', 32) &&
+        isOptString(data, 'ipAddress', 45) &&
+        data.connectionMethod in ['PPPoE', 'Static IP', 'DHCP', 'Hotspot'] &&
+        isOptString(data, 'switchPort', 64) &&
+        data.status in ['active', 'suspended', 'overdue', 'pending', 'disconnected'] &&
+        data.balanceKes is number && data.balanceKes >= -1000000 && data.balanceKes <= 1000000 &&
+        isOptString(data, 'expiryDate', 40) &&
+        isOptNumber(data, 'dataUsedGb', 0, 1000000) &&
+        isOptNumber(data, 'downloadMbps', 0, 10000) &&
+        isOptNumber(data, 'uploadMbps', 0, 10000) &&
+        isOptString(data, 'authUid', 128) &&
+        isValidId(data.ownerId) &&
+        data.createdAt is string && data.createdAt.size() <= 40 &&
+        isOptString(data, 'updatedAt', 40);
+    }
+
+    function isValidSubscription(data) {
+      return data.keys().hasAll(['customerId', 'customerName', 'packageName', 'amountKes', 'startDate', 'endDate', 'status', 'ownerId', 'createdAt']) &&
+        data.keys().hasOnly(['customerId', 'customerName', 'packageId', 'packageName', 'amountKes', 'startDate', 'endDate', 'status', 'autoRenew', 'ownerId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.customerId) &&
+        isNonEmptyString(data.customerName, 120) &&
+        isOptString(data, 'packageId', 128) &&
+        isNonEmptyString(data.packageName, 80) &&
+        data.amountKes is number && data.amountKes >= 0 && data.amountKes <= 1000000 &&
+        isNonEmptyString(data.startDate, 40) &&
+        isNonEmptyString(data.endDate, 40) &&
+        data.status in ['active', 'expired', 'pending', 'cancelled'] &&
+        isOptBool(data, 'autoRenew') &&
+        isValidId(data.ownerId) &&
+        data.createdAt is string && data.createdAt.size() <= 40 &&
+        isOptString(data, 'updatedAt', 40);
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll(['customerId', 'customerName', 'amountKes', 'method', 'status', 'ownerId', 'createdAt']) &&
+        data.keys().hasOnly(['customerId', 'customerName', 'accountNumber', 'phone', 'amountKes', 'mpesaReceipt', 'method', 'status', 'reference', 'authUid', 'ownerId', 'createdAt']) &&
+        isValidId(data.customerId) &&
+        isNonEmptyString(data.customerName, 120) &&
+        isOptString(data, 'accountNumber', 32) &&
+        isOptString(data, 'phone', 20) &&
+        data.amountKes is number && data.amountKes > 0 && data.amountKes <= 1000000 &&
+        isOptString(data, 'mpesaReceipt', 40) &&
+        data.method in ['mpesa', 'cash', 'bank'] &&
+        data.status in ['completed', 'pending', 'failed'] &&
+        isOptString(data, 'reference', 80) &&
+        isOptString(data, 'authUid', 128) &&
+        isValidId(data.ownerId) &&
+        data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidRouterConfig(data) {
+      return data.keys().hasAll(['name', 'host', 'apiPort', 'protocol', 'location', 'status', 'ownerId', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'host', 'apiPort', 'protocol', 'username', 'location', 'wanInterface', 'uplinkProvider', 'status', 'ownerId', 'createdAt', 'updatedAt']) &&
+        isNonEmptyString(data.name, 80) &&
+        isNonEmptyString(data.host, 120) &&
+        data.apiPort is number && data.apiPort >= 1 && data.apiPort <= 65535 &&
+        data.protocol in ['api', 'api-ssl', 'rest'] &&
+        isOptString(data, 'username', 64) &&
+        isNonEmptyString(data.location, 120) &&
+        isOptString(data, 'wanInterface', 64) &&
+        isOptString(data, 'uplinkProvider', 80) &&
+        data.status in ['online', 'offline', 'degraded', 'unverified'] &&
+        isValidId(data.ownerId) &&
+        data.createdAt is string && data.createdAt.size() <= 40 &&
+        isOptString(data, 'updatedAt', 40);
+    }
+
+    function isValidTicket(data) {
+      return data.keys().hasAll(['customerName', 'subject', 'message', 'category', 'priority', 'status', 'ownerId', 'createdAt']) &&
+        data.keys().hasOnly(['customerId', 'customerName', 'authUid', 'subject', 'message', 'category', 'priority', 'status', 'reply', 'ownerId', 'createdAt', 'updatedAt']) &&
+        isOptString(data, 'customerId', 128) &&
+        isNonEmptyString(data.customerName, 120) &&
+        isOptString(data, 'authUid', 128) &&
+        isNonEmptyString(data.subject, 140) &&
+        isNonEmptyString(data.message, 1500) &&
+        data.category in ['connectivity', 'billing', 'package_change', 'hardware', 'other'] &&
+        data.priority in ['low', 'normal', 'high'] &&
+        data.status in ['open', 'in_progress', 'resolved', 'closed'] &&
+        isOptString(data, 'reply', 1500) &&
+        isValidId(data.ownerId) &&
+        data.createdAt is string && data.createdAt.size() <= 40 &&
+        isOptString(data, 'updatedAt', 40);
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['type', 'title', 'description', 'severity', 'ownerId', 'createdAt']) &&
+        data.keys().hasOnly(['type', 'title', 'description', 'severity', 'customerId', 'ownerId', 'createdAt']) &&
+        data.type in ['payment', 'activation', 'disconnection', 'alert', 'router', 'package', 'ticket'] &&
+        isNonEmptyString(data.title, 140) &&
+        isNonEmptyString(data.description, 400) &&
+        data.severity in ['info', 'success', 'warning', 'critical'] &&
+        isOptString(data, 'customerId', 128) &&
+        isValidId(data.ownerId) &&
+        data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidBandwidthLog(data) {
+      return data.keys().hasAll(['interfaceName', 'downloadMbps', 'uploadMbps', 'ownerId', 'createdAt']) &&
+        data.keys().hasOnly(['interfaceName', 'downloadMbps', 'uploadMbps', 'cpuPercent', 'memoryPercent', 'recordedLabel', 'ownerId', 'createdAt']) &&
+        isNonEmptyString(data.interfaceName, 64) &&
+        data.downloadMbps is number && data.downloadMbps >= 0 && data.downloadMbps <= 100000 &&
+        data.uploadMbps is number && data.uploadMbps >= 0 && data.uploadMbps <= 100000 &&
+        isOptNumber(data, 'cpuPercent', 0, 100) &&
+        isOptNumber(data, 'memoryPercent', 0, 100) &&
+        isOptString(data, 'recordedLabel', 40) &&
+        isValidId(data.ownerId) &&
+        data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['title', 'message', 'type', 'read', 'ownerId', 'createdAt']) &&
+        data.keys().hasOnly(['customerId', 'authUid', 'title', 'message', 'type', 'read', 'ownerId', 'createdAt']) &&
+        isOptString(data, 'customerId', 128) &&
+        isOptString(data, 'authUid', 128) &&
+        isNonEmptyString(data.title, 140) &&
+        isNonEmptyString(data.message, 400) &&
+        data.type in ['billing', 'service', 'maintenance', 'package'] &&
+        data.read is bool &&
+        isValidId(data.ownerId) &&
+        data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    // /admins
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isAdmin() || (isSignedIn() && request.auth.uid == userId));
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isBootstrappedAdmin() && isValidAdmin(incoming());
+      allow update: if isValidId(userId) && isBootstrappedAdmin() && isValidAdmin(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role']);
+      allow delete: if isValidId(userId) && isBootstrappedAdmin() && userId != request.auth.uid;
+    }
+
+    // /staff
+    match /staff/{staffId} {
+      allow get: if isValidId(staffId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(staffId) && isAdmin() && isValidStaff(incoming()) && incoming().ownerId == request.auth.uid;
+      allow update: if isValidId(staffId) && isAdmin() && isValidStaff(incoming()) &&
+        incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'email', 'phone', 'role', 'permissions', 'status', 'updatedAt']);
+      allow delete: if isValidId(staffId) && isAdmin();
+    }
+
+    // /packages — available packages readable by signed-in users for customer portal upgrade browsing
+    match /packages/{packageId} {
+      allow get: if isValidId(packageId) && (isAdmin() || (isSignedIn() && existing().available == true));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.available == true);
+      allow create: if isValidId(packageId) && isAdmin() && isValidPackage(incoming()) && incoming().ownerId == request.auth.uid;
+      allow update: if isValidId(packageId) && isAdmin() && isValidPackage(incoming()) &&
+        incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'downloadMbps', 'uploadMbps', 'priceKes', 'durationDays', 'durationMinutes', 'durationLabel', 'billingCycle', 'description', 'available', 'dataAllowanceGb', 'updatedAt']);
+      allow delete: if isValidId(packageId) && isAdmin();
+    }
+
+    // /customers — strict PII isolation
+    match /customers/{customerId} {
+      allow get: if isValidId(customerId) && (isAdmin() || (isSignedIn() && existing().authUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.authUid == request.auth.uid);
+      allow create: if isValidId(customerId) && isAdmin() && isValidCustomer(incoming()) && incoming().ownerId == request.auth.uid;
+      allow update: if isValidId(customerId) && isAdmin() && isValidCustomer(incoming()) &&
+        incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'email', 'location', 'estate', 'installationDate', 'packageId', 'packageName', 'monthlyAmountKes', 'routerMac', 'ipAddress', 'connectionMethod', 'switchPort', 'status', 'balanceKes', 'expiryDate', 'dataUsedGb', 'downloadMbps', 'uploadMbps', 'authUid', 'updatedAt']);
+      allow delete: if isValidId(customerId) && isAdmin();
+    }
+
+    // /subscriptions
+    match /subscriptions/{subscriptionId} {
+      allow get: if isValidId(subscriptionId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(subscriptionId) && isAdmin() && isValidSubscription(incoming()) && incoming().ownerId == request.auth.uid;
+      allow update: if isValidId(subscriptionId) && isAdmin() && isValidSubscription(incoming()) &&
+        incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['packageId', 'packageName', 'amountKes', 'startDate', 'endDate', 'status', 'autoRenew', 'updatedAt']);
+      allow delete: if isValidId(subscriptionId) && isAdmin();
+    }
+
+    // /payments — strict owner/admin read
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && (isAdmin() || (isSignedIn() && existing().authUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.authUid == request.auth.uid);
+      allow create: if isValidId(paymentId) && isAdmin() && isValidPayment(incoming()) && incoming().ownerId == request.auth.uid;
+      allow update: if isValidId(paymentId) && isAdmin() && isValidPayment(incoming()) &&
+        incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'mpesaReceipt', 'reference']);
+      allow delete: if isValidId(paymentId) && isAdmin();
+    }
+
+    // /routerConfigs — admin only, non-secret metadata only
+    match /routerConfigs/{configId} {
+      allow get: if isValidId(configId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(configId) && isAdmin() && isValidRouterConfig(incoming()) && incoming().ownerId == request.auth.uid;
+      allow update: if isValidId(configId) && isAdmin() && isValidRouterConfig(incoming()) &&
+        incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'host', 'apiPort', 'protocol', 'username', 'location', 'wanInterface', 'uplinkProvider', 'status', 'updatedAt']);
+      allow delete: if isValidId(configId) && isAdmin();
+    }
+
+    // /tickets — customer creates & views own tickets; admin manages all
+    match /tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (isAdmin() || (isSignedIn() && existing().authUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.authUid == request.auth.uid);
+      allow create: if isValidId(ticketId) && isSignedIn() && isValidTicket(incoming()) && (
+        (isAdmin() && incoming().ownerId == request.auth.uid) ||
+        (incoming().authUid == request.auth.uid && incoming().ownerId == request.auth.uid && incoming().status == 'open')
+      );
+      allow update: if isValidId(ticketId) && isValidTicket(incoming()) &&
+        incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'priority', 'reply', 'category', 'updatedAt'])) ||
+          (isSignedIn() && existing().authUid == request.auth.uid && existing().status == 'open' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['message', 'updatedAt']))
+        );
+      allow delete: if isValidId(ticketId) && isAdmin();
+    }
+
+    // /activityLogs — admin only
+    match /activityLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() && isValidActivityLog(incoming()) && incoming().ownerId == request.auth.uid;
+      allow update: if false;
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    // /bandwidthLogs — admin only
+    match /bandwidthLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() && isValidBandwidthLog(incoming()) && incoming().ownerId == request.auth.uid;
+      allow update: if false;
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    // /notifications — customer reads/marks own read; admin manages all
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && (isAdmin() || (isSignedIn() && existing().authUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.authUid == request.auth.uid);
+      allow create: if isValidId(notificationId) && isAdmin() && isValidNotification(incoming()) && incoming().ownerId == request.auth.uid;
+      allow update: if isValidId(notificationId) && isValidNotification(incoming()) &&
+        incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'type', 'read'])) ||
+          (isSignedIn() && existing().authUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['read']))
+        );
+      allow delete: if isValidId(notificationId) && isAdmin();
+    }
+  }
+}

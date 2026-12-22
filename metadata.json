@@ -1,0 +1,6 @@
+{
+  "name": "fleitexLink ISP & Wi-Fi Billing",
+  "description": "Premium Liquid Glass ISP management, MikroTik hAP lite router monitoring, M-Pesa Wi-Fi billing, and customer self-service platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
