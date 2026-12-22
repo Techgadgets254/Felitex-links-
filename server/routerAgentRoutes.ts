@@ -13,6 +13,7 @@ const registerSchema = z.object({
 });
 const jobSchema = z.object({
   routerId: z.string().min(1).max(128),
+  tenantId: z.string().uuid().optional(),
   jobType: z.enum(['health_check', 'readonly_discovery']),
 });
 const resultSchema = z.object({
@@ -97,7 +98,7 @@ routerAgentRouter.post('/register', async (req, res) => {
 // ISP administrator: enqueue only the currently supported safe, read-only operations.
 routerAgentRouter.post('/jobs', async (req, res) => {
   const session = await verifyBearerToken(req.headers.authorization);
-  if (!session || !['platform_owner', 'isp_admin'].includes(session.role) || !session.tenantId) {
+  if (!session || !['platform_owner', 'isp_admin'].includes(session.role)) {
     res.status(403).json({ error: 'ISP administrator access required.' });
     return;
   }
@@ -106,25 +107,30 @@ routerAgentRouter.post('/jobs', async (req, res) => {
     res.status(400).json({ error: 'Invalid read-only router job.' });
     return;
   }
+  const tenantId = session.role === 'platform_owner' ? parsed.data.tenantId : session.tenantId;
+  if (!tenantId || (session.role !== 'platform_owner' && tenantId !== session.tenantId)) {
+    res.status(400).json({ error: 'A valid tenant ID is required for this router job.' });
+    return;
+  }
   try {
-    const job = await withTenantTransaction({ tenantId: session.tenantId }, async (client) => {
+    const job = await withTenantTransaction({ tenantId }, async (client) => {
       const found = await client.query(
         `SELECT id FROM routers WHERE tenant_id = $1
          AND (id::text = $2 OR legacy_id = $2) AND revoked_at IS NULL LIMIT 1`,
-        [session.tenantId, parsed.data.routerId],
+        [tenantId, parsed.data.routerId],
       );
       if (!found.rows[0]) throw new Error('Router not found in this ISP account.');
       const routerId = String(found.rows[0].id);
       const agent = await client.query(
         `SELECT id FROM router_agents
          WHERE tenant_id = $1 AND router_id = $2 AND revoked_at IS NULL`,
-        [session.tenantId, routerId],
+        [tenantId, routerId],
       );
       if (!agent.rows[0]) throw new Error('Register the Ubuntu connector for this router first.');
       const inserted = await client.query(
         `INSERT INTO router_agent_jobs (tenant_id, router_id, agent_id, job_type)
          VALUES ($1,$2,$3,$4) RETURNING id, status, job_type, created_at`,
-        [session.tenantId, routerId, agent.rows[0].id, parsed.data.jobType],
+        [tenantId, routerId, agent.rows[0].id, parsed.data.jobType],
       );
       return inserted.rows[0];
     });
@@ -166,8 +172,10 @@ routerAgentRouter.get('/jobs/next', async (req, res) => {
   }
   const job = await withPlatformOwnerTransaction(async (client) => {
     await client.query(
-      `UPDATE router_agent_jobs SET status='queued', lease_expires_at=NULL,
-       updated_at=NOW(), last_error='Previous connector lease expired.'
+      `UPDATE router_agent_jobs SET
+       status=CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'queued' END,
+       lease_expires_at=NULL, updated_at=NOW(),
+       last_error='Previous connector lease expired.'
        WHERE agent_id=$1 AND status='leased' AND lease_expires_at < NOW()`,
       [agent.id],
     );
