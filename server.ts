@@ -33,7 +33,7 @@ import {
 } from './server/authService.ts';
 import {
   buildMikrotikHotspotScript,
-  checkTrialEligibility,
+  checkTrialEligibilityAsync,
   completeHotspotCheckoutByIdAsync,
   failHotspotCheckoutByIdAsync,
   getHotspotCheckoutAsync,
@@ -528,7 +528,7 @@ async function createServer() {
     const mac = typeof req.query.mac === 'string' ? req.query.mac.slice(0, 32) : '';
     const deviceId = typeof req.query.deviceId === 'string' ? req.query.deviceId.slice(0, 64) : '';
     const config = await getHotspotConfigAsync();
-    const eligibility = checkTrialEligibility({ macAddress: mac, deviceId });
+    const eligibility = await checkTrialEligibilityAsync({ macAddress: mac, deviceId });
     res.json({
       config: {
         enabled: config.enabled,
