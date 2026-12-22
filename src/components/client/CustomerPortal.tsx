@@ -441,7 +441,7 @@ export function CustomerPortal({
                   Hello, {customer?.fullName || session.fullName}
                 </h1>
                 <p className="text-xs text-[var(--text-secondary)] font-mono-num mt-0.5">
-                  Account: {customer?.accountNumber || session.accountNumber || 'Linked via Google'}
+                  Account: {customer?.accountNumber || session.accountNumber || 'Not assigned'}
                 </p>
               </div>
               <LiquidButton variant="primary" onClick={() => { setPayError(''); setPayMessage(''); setPayModal(true); }}>
@@ -717,8 +717,7 @@ export function CustomerPortal({
                 <KeyRound className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                 Change account password
               </h2>
-              {(
-                <form onSubmit={handlePasswordChange} className="space-y-3">
+              <form onSubmit={handlePasswordChange className="space-y-3">
                   <input
                     type="password"
                     required
@@ -740,8 +739,7 @@ export function CustomerPortal({
                   <LiquidButton type="submit" variant="primary" disabled={busy}>
                     Update password
                   </LiquidButton>
-                </form>
-              )}
+              </form>
             </LiquidCard>
           </div>
         )}
