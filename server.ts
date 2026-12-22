@@ -66,7 +66,7 @@ import { dashboardRouter } from './server/dashboardRoutes.ts';
 import { DEFAULT_PLATFORM_TENANT_KEY, legacyRepository } from './server/repositories/legacyRepository.ts';
 import { operationsRepository } from './server/repositories/operationsRepository.ts';
 import { getStorageMode, isPostgresAuthoritative, validateStartupConfig } from './server/config.ts';
-import { checkDatabaseHealth, closePostgresPool, isPostgresConfigured, runMigrations } from './server/db/postgres.ts';
+import { checkDatabaseHealth, closePostgresPool, getPostgresPool, isPostgresConfigured, runMigrations } from './server/db/postgres.ts';
 import { isAdminOrOwner } from './server/rbac.ts';
 
 loadEnv();
@@ -175,7 +175,32 @@ export async function createServer(): Promise<express.Express> {
       }
       console.warn(`[postgres] Connectivity check warning: ${dbHealth.error || 'unreachable'}`);
     } else {
-      const mig = await runMigrations();
+      // Vercel's application role is deliberately DML-only. Schema changes are
+      // applied through Neon migrations, never by a serverless cold start.
+      let mig: { applied: string[]; alreadyApplied: string[] };
+      if (process.env.VERCEL === '1') {
+        const db = getPostgresPool();
+        if (!db) throw new Error('PostgreSQL pool is unavailable.');
+        const migrationRows = await db.query<{ version: string }>(
+          'SELECT version FROM schema_migrations ORDER BY version'
+        );
+        const required = [
+          '001_initial_isp_billing.sql',
+          '002_router_discovery_and_queue.sql',
+          '003_multi_tenant_saas.sql',
+          '004_complete_rls_auth_and_persistence.sql',
+          '005_phase2_strict_rls_and_indexes.sql',
+          '006_phase2b_legacy_parity.sql',
+        ];
+        const applied = new Set(migrationRows.rows.map((row) => row.version));
+        const missing = required.filter((version) => !applied.has(version));
+        if (missing.length) {
+          throw new Error(`Database schema is not ready; missing migrations: ${missing.join(', ')}`);
+        }
+        mig = { applied: [], alreadyApplied: required };
+      } else {
+        mig = await runMigrations();
+      }
       console.log(
         `[postgres] Connected (${dbHealth.latencyMs}ms). Migrations applied: ${mig.applied.length}, existing: ${mig.alreadyApplied.length}.`
       );
