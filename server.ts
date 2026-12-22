@@ -260,7 +260,7 @@ export async function createServer(): Promise<express.Express> {
     res.json({ session: req.authSession });
   });
 
-  app.post('/api/auth/customer/login', authLimiter, (req, res) => {
+  app.post('/api/auth/customer/login', authLimiter, async (req, res) => {
     const parsed = customerLoginSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Enter your account number or phone and password.' });
@@ -274,7 +274,7 @@ export async function createServer(): Promise<express.Express> {
     res.json(result);
   });
 
-  app.post('/api/auth/customer/provision', requireAuth, requireAdmin, (req, res) => {
+  app.post('/api/auth/customer/provision', requireAuth, requireAdmin, async (req, res) => {
     const parsed = provisionPortalSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid customer portal credentials payload.' });
@@ -287,6 +287,7 @@ export async function createServer(): Promise<express.Express> {
     }
     await registerOrResetCustomerCredential({
       customerId: parsed.data.customerId,
+      tenantId: req.authSession?.tenantId || DEFAULT_PLATFORM_TENANT_KEY,
       accountNumber: parsed.data.accountNumber,
       phoneNormalized,
       fullName: parsed.data.fullName,
@@ -303,7 +304,7 @@ export async function createServer(): Promise<express.Express> {
     res.json({ ok: true, accountNumber: parsed.data.accountNumber.toUpperCase() });
   });
 
-  app.post('/api/auth/customer/change-password', requireAuth, authLimiter, (req, res) => {
+  app.post('/api/auth/customer/change-password', requireAuth, authLimiter, async (req, res) => {
     if (req.authSession?.role !== 'customer' || !req.authSession.accountNumber) {
       res.status(400).json({ error: 'Password changes apply to customer credential logins.' });
       return;
