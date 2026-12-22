@@ -266,7 +266,7 @@ export async function createServer(): Promise<express.Express> {
       res.status(400).json({ error: 'Enter your account number or phone and password.' });
       return;
     }
-    const result = createCustomerSession(parsed.data.identifier, parsed.data.password);
+    const result = await createCustomerSession(parsed.data.identifier, parsed.data.password);
     if (!result) {
       res.status(401).json({ error: 'Invalid customer credentials. Ask your ISP administrator to activate your portal password.' });
       return;
@@ -285,7 +285,7 @@ export async function createServer(): Promise<express.Express> {
       res.status(400).json({ error: 'Use a valid Kenyan phone number (07/01/+254/254).' });
       return;
     }
-    registerOrResetCustomerCredential({
+    await registerOrResetCustomerCredential({
       customerId: parsed.data.customerId,
       accountNumber: parsed.data.accountNumber,
       phoneNormalized,
@@ -313,7 +313,7 @@ export async function createServer(): Promise<express.Express> {
       res.status(400).json({ error: 'New password must be at least 8 characters.' });
       return;
     }
-    const outcome = updateCustomerPassword(
+    const outcome = await updateCustomerPassword(
       req.authSession.accountNumber,
       parsed.data.currentPassword,
       parsed.data.newPassword
