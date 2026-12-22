@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node';
+import type { Request, Response } from 'express';
 import type { Express } from 'express';
 import { createServer } from '../server.ts';
 
@@ -18,7 +18,7 @@ function getApp(): Promise<Express> {
   return appPromise;
 }
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+export default async function handler(req: Request, res: Response) {
   try {
     const app = await getApp();
     return app(req, res);
