@@ -226,10 +226,6 @@ export default function App() {
             darkMode={darkMode}
             onToggleDarkMode={() => setDarkMode((d) => !d)}
             onNavigatePath={navigatePath}
-            onAuthenticated={(session) => {
-              setUser(session);
-              navigatePath('/');
-            }}
           />
         </ErrorBoundary>
       </MotionConfig>
@@ -264,6 +260,10 @@ export default function App() {
             darkMode={darkMode}
             onToggleDarkMode={() => setDarkMode((d) => !d)}
             onNavigatePath={navigatePath}
+            onAuthenticated={(session) => {
+              setUser(session);
+              navigatePath('/');
+            }}
           />
         </ErrorBoundary>
       </MotionConfig>
@@ -367,7 +367,7 @@ export default function App() {
                     Operator Login (/login)
                   </button>
                 </div>
-                              </div>
+              </div>
             </motion.div>
           </div>
         </ErrorBoundary>
