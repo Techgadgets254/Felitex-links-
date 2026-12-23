@@ -939,132 +939,15 @@ export const legacyRepository = {
     paymentId?: string;
     error?: string;
   }> {
-    if (!input.signatureValid) {
-      return { ok: false, error: 'Payment callback signature invalid. Access denied.' };
+    // Fail closed: do not mark invoices/payments/subscriptions/sessions active
+    // until the physical MikroTik user-creation and verification path is implemented.
+    if (!input.signatureValid || !input.mpesaReceipt.trim()) {
+      return { ok: false, error: 'Payment callback is not verified. Access denied.' };
     }
-    const tenantUuid = resolveTenantUuid(input.tenantId);
-    return withTenantTransaction({ tenantId: tenantUuid }, async (client) => {
-      const chkRes = await client.query(
-        `SELECT * FROM pending_checkouts WHERE tenant_id = $1 AND checkout_request_id = $2 LIMIT 1 FOR UPDATE`,
-        [tenantUuid, input.checkoutRequestId]
-      );
-      const chk = chkRes.rows[0];
-      if (!chk) return { ok: false, error: 'Checkout not found.' };
-
-      if (chk.status === 'completed') {
-        await client.query(
-          `INSERT INTO payment_callbacks (tenant_id, checkout_request_id, mpesa_receipt_number, result_code, result_desc, signature_valid, is_duplicate, raw_payload)
-           VALUES ($1,$2,$3,0,'Duplicate callback ignored',TRUE,TRUE,'{}'::jsonb)`,
-          [tenantUuid, input.checkoutRequestId, input.mpesaReceipt]
-        );
-        return {
-          ok: true,
-          duplicate: true,
-          checkout: mapPendingCheckoutRow(chk),
-          sessionId: chk.session_id ? String(chk.session_id) : undefined,
-        };
-      }
-
-      const now = new Date();
-      const expiresAt = new Date(now.getTime() + Math.max(1, input.durationMinutes) * 60_000);
-      const invoiceNumber = `INV-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
-      const invId = newUuid();
-      const subId = newUuid();
-      const payId = newUuid();
-      const sessionId = newUuid();
-      const hsUser = `HS-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-
-      await client.query(
-        `INSERT INTO invoices (id, tenant_id, invoice_number, package_id, package_name, amount_kes, currency, status, paid_at)
-         VALUES ($1,$2,$3,$4,$5,$6,'KES','paid',NOW())`,
-        [invId, tenantUuid, invoiceNumber, chk.package_id || null, String(chk.package_name || ''), chk.amount_kes]
-      );
-
-      await client.query(
-        `INSERT INTO subscriptions (
-           id, tenant_id, package_id, package_name, amount_kes, device_mac, device_identifier,
-           hotspot_username, phone, starts_at, expires_at, renewal_policy, retain_on_disconnect, status
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'active')`,
-        [
-          subId,
-          tenantUuid,
-          chk.package_id || null,
-          String(chk.package_name || ''),
-          chk.amount_kes,
-          String(chk.mac_address || ''),
-          String(chk.device_identifier || ''),
-          hsUser,
-          String(chk.phone_normalized || ''),
-          now.toISOString(),
-          expiresAt.toISOString(),
-          input.renewalPolicy,
-          input.retainOnDisconnect,
-        ]
-      );
-
-      await client.query(
-        `INSERT INTO payments (
-           id, tenant_id, invoice_id, package_id, package_name, provider, method,
-           idempotency_key, checkout_request_id, mpesa_receipt, mpesa_receipt_number,
-           phone_normalized, device_mac, device_identifier, amount_kes, currency,
-           status, mode, signature_verified
-         ) VALUES ($1,$2,$3,$4,$5,'mpesa_daraja','mpesa',$6,$7,$8,$8,$9,$10,$11,$12,'KES','completed',$13,TRUE)
-         ON CONFLICT (idempotency_key) DO NOTHING`,
-        [
-          payId,
-          tenantUuid,
-          invId,
-          chk.package_id || null,
-          String(chk.package_name || ''),
-          `chk:${input.checkoutRequestId}`,
-          input.checkoutRequestId,
-          input.mpesaReceipt,
-          String(chk.phone_normalized || ''),
-          String(chk.mac_address || '02:00:00:00:00:FE'),
-          String(chk.device_identifier || ''),
-          chk.amount_kes,
-          chk.mode === 'live' ? 'live' : 'sandbox_unconfigured',
-        ]
-      );
-
-      await client.query(
-        `INSERT INTO payment_callbacks (tenant_id, payment_id, checkout_request_id, mpesa_receipt_number, result_code, result_desc, signature_valid, is_duplicate, raw_payload)
-         VALUES ($1,$2,$3,$4,0,'Payment completed',TRUE,FALSE,'{}'::jsonb)`,
-        [tenantUuid, payId, input.checkoutRequestId, input.mpesaReceipt]
-      );
-
-      await client.query(
-        `INSERT INTO hotspot_sessions (
-           id, tenant_id, subscription_id, package_id, package_name, session_type, session_mode,
-           hotspot_username, mac_address, device_identifier, phone, download_mbps, upload_mbps,
-           started_at, expires_at, status
-         ) VALUES ($1,$2,$3,$4,$5,'paid','simulated',$6,$7,$8,$9,$10,$11,$12,$13,'active')`,
-        [
-          sessionId,
-          tenantUuid,
-          subId,
-          chk.package_id || null,
-          String(chk.package_name || ''),
-          hsUser,
-          String(chk.mac_address || '02:00:00:00:00:FE'),
-          String(chk.device_identifier || ''),
-          String(chk.phone_normalized || ''),
-          input.downloadMbps,
-          input.uploadMbps,
-          now.toISOString(),
-          expiresAt.toISOString(),
-        ]
-      );
-
-      const upd = await client.query(
-        `UPDATE pending_checkouts
-         SET status = 'completed', session_id = $2, mpesa_receipt = $3, updated_at = NOW()
-         WHERE id = $1 RETURNING *`,
-        [chk.id, sessionId, input.mpesaReceipt]
-      );
-
-      return { ok: true, checkout: mapPendingCheckoutRow(upd.rows[0]), sessionId, paymentId: payId };
-    });
+    return {
+      ok: false,
+      error: 'Router activation is not enabled. No payment or hotspot session was recorded.',
+    };
   },
 
   async failPendingCheckout(tenantId: string, checkoutRequestId: string, reason: string, signatureValid = true): Promise<LegacyPendingCheckoutRow | null> {
