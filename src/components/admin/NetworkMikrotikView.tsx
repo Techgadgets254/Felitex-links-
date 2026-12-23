@@ -53,7 +53,6 @@ export function NetworkMikrotikView({
   mode,
   mikrotik,
   routerConfig,
-  customers,
   darkMode,
   onRefreshStatus,
   onTestConnection,
@@ -168,8 +167,6 @@ export function NetworkMikrotikView({
     fontSize: '12px',
   };
 
-  const switchACount = customers.filter((c) => (c.switchPort || '').includes('Switch A')).length;
-  const switchBCount = customers.filter((c) => (c.switchPort || '').includes('Switch B')).length;
 
   return (
     <div className="space-y-6">
