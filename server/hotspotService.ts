@@ -212,7 +212,18 @@ function hydrateHotspotSnapshots() {
     hotspotConfig = { ...hotspotConfig, ...(db.hotspotConfigSnapshot as Partial<HotspotConfig>) };
   }
   if (Array.isArray(db.hotspotPackagesSnapshot) && db.hotspotPackagesSnapshot.length > 0) {
-    hotspotPackages = db.hotspotPackagesSnapshot as unknown as HotspotPackageItem[];
+    const savedPackages = db.hotspotPackagesSnapshot as unknown as HotspotPackageItem[];
+    // Upgrade stale persisted hotspot catalog without touching the separate /client packages table.
+    // Keep admin-edited catalog values only when the saved snapshot contains this complete catalog
+    // with the current prices and durations.
+    const currentCatalogIsSaved = hotspotPackages.every((expected) =>
+      savedPackages.some((saved) =>
+        saved.id === expected.id &&
+        Number(saved.priceKes) === expected.priceKes &&
+        Number(saved.durationMinutes) === expected.durationMinutes
+      )
+    );
+    if (currentCatalogIsSaved) hotspotPackages = savedPackages;
   }
   if (Array.isArray(db.hotspotSessionsSnapshot)) {
     for (const raw of db.hotspotSessionsSnapshot) {
