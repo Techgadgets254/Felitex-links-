@@ -494,6 +494,20 @@ export async function testMikrotikConnection(input: MikrotikConfigInput): Promis
     }
   });
 
+  // Production router access must originate from the registered LAN connector.
+  // Vercel must never attempt to open a private MikroTik management socket.
+  if (isPostgresAuthoritative()) {
+    runtimeConfig.lastConnected = false;
+    runtimeConfig.lastLatencyMs = null;
+    return {
+      connected: false,
+      latencyMs: null,
+      message: 'Cloud-to-router probing is disabled. Save this router profile, register the Ubuntu connector, and let the local agent verify RouterOS access.',
+      mode: 'standby',
+      vpnWarning,
+    };
+  }
+
   const plainPassword = getPlaintextPassword();
   const result =
     input.protocol === 'rest'
