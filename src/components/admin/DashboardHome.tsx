@@ -254,7 +254,7 @@ export function DashboardHome({
                         {featuredCustomer.fullName}
                       </p>
                       <p className="text-xs text-[var(--text-secondary)] truncate">
-                        {featuredCustomer.estate || featuredCustomer.location || 'Kilimani'} · {featuredCustomer.accountNumber}
+                        {featuredCustomer.estate || featuredCustomer.location || 'Location not set'} · {featuredCustomer.accountNumber}
                       </p>
                     </div>
                   </button>
