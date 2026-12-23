@@ -350,17 +350,10 @@ export async function createServer(): Promise<express.Express> {
       return;
     }
     const result = await testMikrotikConnection(parsed.data);
-    if (isPostgresAuthoritative()) {
-      await operationsRepository.recordAuditLog({
-        tenantId: req.authSession?.tenantId || DEFAULT_PLATFORM_TENANT_KEY,
-        actorEmail: req.authSession?.email || 'admin',
-        actorRole: req.authSession?.role || 'admin',
-        action: 'router.connection.tested',
-        targetType: 'router',
-        summary: `Tested connection to ${parsed.data.host}`,
-        metadata: { host: parsed.data.host, protocol: parsed.data.protocol, connected: result.connected },
-      });
-    } else {
+    // This endpoint is a fast standby acknowledgement in PostgreSQL production.
+    // Do not block the user-facing connection test on an audit-log DB round trip.
+    // Connector health checks and job results are recorded by the agent endpoints.
+    if (!isPostgresAuthoritative()) {
       recordAuditLog({
         actorEmail: req.authSession?.email || 'admin',
         actorRole: 'admin',
