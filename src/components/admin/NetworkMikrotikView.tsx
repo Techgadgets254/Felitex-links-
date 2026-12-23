@@ -43,6 +43,7 @@ interface NetworkMikrotikProps {
     location: string;
   }) => Promise<{ connected: boolean; latencyMs: number | null; message: string }>;
   onExportCsv: (interfaceName: string) => Promise<void>;
+  onRegisterConnector: (payload: { routerId: string; tenantId: string; name: string }) => Promise<{ token: string }>;
 }
 
 export function NetworkMikrotikView({
@@ -54,6 +55,7 @@ export function NetworkMikrotikView({
   onRefreshStatus,
   onTestConnection,
   onExportCsv,
+  onRegisterConnector,
 }: NetworkMikrotikProps) {
   const [form, setForm] = useState({
     name: routerConfig?.name || 'hAP lite Core',
@@ -71,6 +73,9 @@ export function NetworkMikrotikView({
   const [selectedIface, setSelectedIface] = useState<string>('ether2-Switch1');
   const [range, setRange] = useState<'daily' | 'weekly' | 'monthly'>('weekly');
   const [exporting, setExporting] = useState(false);
+  const [registeringConnector, setRegisteringConnector] = useState(false);
+  const [connectorToken, setConnectorToken] = useState<string | null>(null);
+  const [connectorError, setConnectorError] = useState<string | null>(null);
 
   const lanInterfaces = useMemo(
     () => (mikrotik?.interfaces || []).filter((i) => i.role !== 'wan'),
@@ -100,6 +105,21 @@ export function NetworkMikrotikView({
       });
     } finally {
       setTesting(false);
+    }
+  };
+
+  const handleRegisterConnector = async () => {
+    if (!routerConfig?.id || !routerConfig.ownerId) return;
+    setRegisteringConnector(true);
+    setConnectorError(null);
+    setConnectorToken(null);
+    try {
+      const result = await onRegisterConnector({ routerId: routerConfig.id, tenantId: routerConfig.ownerId, name: `${routerConfig.name} Ubuntu Connector` });
+      setConnectorToken(result.token);
+    } catch (error) {
+      setConnectorError(error instanceof Error ? error.message : 'Unable to register the Ubuntu connector.');
+    } finally {
+      setRegisteringConnector(false);
     }
   };
 
@@ -321,6 +341,28 @@ export function NetworkMikrotikView({
                 </LiquidButton>
               </div>
             </form>
+            {routerConfig && (
+              <div className="mt-5 border-t border-[var(--border)] pt-4 space-y-3">
+                <div>
+                  <h3 className="text-sm font-semibold">Ubuntu local connector</h3>
+                  <p className="text-xs text-[var(--text-muted)] mt-1">Connect this router through your Ubuntu computer. The connector uses outbound HTTPS and starts with read-only RouterOS access.</p>
+                </div>
+                <LiquidButton type="button" variant="primary" disabled={registeringConnector} onClick={handleRegisterConnector}>
+                  <Activity className="w-4 h-4" />
+                  {registeringConnector ? 'Registering connector…' : 'Register Ubuntu Connector'}
+                </LiquidButton>
+                {connectorError && <p className="text-xs text-rose-600">{connectorError}</p>}
+                {connectorToken && (
+                  <div className="rounded-xl bg-black/[0.04] dark:bg-white/[0.05] p-3 space-y-2">
+                    <p className="text-xs font-semibold">One-time connector token — copy it now</p>
+                    <textarea readOnly value={connectorToken} rows={3} className="field-input w-full font-mono-num text-xs" onFocus={(e) => e.currentTarget.select()} />
+                    <button type="button" className="text-xs font-semibold underline" onClick={() => void navigator.clipboard?.writeText(connectorToken)}>Copy token</button>
+                    <p className="text-xs text-[var(--text-muted)]">On Ubuntu run <code>cd ~/Felitex-links- && git pull && sudo bash agent/install.sh</code>. Then edit <code>/etc/fleitexlink/agent.env</code>, paste this token, and enter the existing MikroTik read-only account password. Start the service only after replacing both placeholders.</p>
+                    <p className="text-xs text-amber-700 dark:text-amber-300">This token is shown once. If you lose it, register a new connector token.</p>
+                  </div>
+                )}
+              </div>
+            )}
           </LiquidCard>
 
           <LiquidCard className="lg:col-span-6 p-6 flex flex-col justify-between">
