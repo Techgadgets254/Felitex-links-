@@ -78,6 +78,7 @@ interface RouterBackup {
 
 export function RouterDiscoveryPanel() {
   const [discovery, setDiscovery] = useState<DiscoverySnapshot | null>(null);
+  const [liveResult, setLiveResult] = useState<unknown>(null);
   const [plans, setPlans] = useState<RouterPlan[]>([]);
   const [backups, setBackups] = useState<RouterBackup[]>([]);
   const [loading, setLoading] = useState(false);
@@ -94,11 +95,33 @@ export function RouterDiscoveryPanel() {
   const runDiscovery = async () => {
     setLoading(true);
     setNotice('');
+    setDiscovery(null);
+    setLiveResult(null);
     try {
-      const snap = await apiRequest<DiscoverySnapshot>('/api/mikrotik/discovery');
-      setDiscovery(snap);
-      await loadPlans();
-      setNotice('Read-only discovery finished. Zero changes were written to RouterOS.');
+      const queued = await apiRequest<{ job: { id: string; status: string } }>('/api/mikrotik/agents/jobs', {
+        method: 'POST',
+        body: JSON.stringify({
+          routerId: 'ed431a3a-de13-58d6-8b57-ce345edbd0fc',
+          tenantId: 'c4c679b1-8205-531b-912a-e8918e0692e4',
+          jobType: 'readonly_discovery',
+        }),
+      });
+      setNotice('Read-only discovery queued. Waiting for the Ubuntu connector…');
+      const deadline = Date.now() + 45000;
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => window.setTimeout(resolve, 2500));
+        const status = await apiRequest<{ job: { status: string; result?: unknown; last_error?: string } }>(
+          `/api/mikrotik/agents/jobs/${encodeURIComponent(queued.job.id)}`
+        );
+        if (status.job.status === 'succeeded' && status.job.result) {
+          setLiveResult(status.job.result);
+          setNotice('Live RouterOS discovery completed through the Ubuntu connector. Read-only; no router settings were changed.');
+          await loadPlans();
+          return;
+        }
+        if (status.job.status === 'failed') throw new Error(status.job.last_error || 'The connector could not complete RouterOS discovery.');
+      }
+      throw new Error('The connector has not completed discovery yet. Check that fleitexlink-agent is active on Ubuntu, then retry once.');
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Discovery failed.');
     } finally {
@@ -180,6 +203,13 @@ export function RouterDiscoveryPanel() {
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             {notice}
           </p>
+        )}
+
+        {liveResult && (
+          <div className="rounded-2xl border border-emerald-500/30 p-4 space-y-2">
+            <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">Actual RouterOS response · read-only</p>
+            <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-[#0d111a] p-3 text-[10px] text-emerald-200">{JSON.stringify(liveResult, null, 2)}</pre>
+          </div>
         )}
 
         {discovery && (
