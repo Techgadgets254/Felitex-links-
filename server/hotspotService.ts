@@ -16,6 +16,12 @@ import { isPostgresAuthoritative } from './config.ts';
 import { DEFAULT_PLATFORM_TENANT_KEY, legacyRepository } from './repositories/legacyRepository.ts';
 import { operationsRepository } from './repositories/operationsRepository.ts';
 
+// Legacy admin UI still requests this field. Automatic setup scripts are intentionally
+// disabled: router configuration must be applied through validated, authenticated operations.
+export function buildMikrotikHotspotScript(_portalUrl: string): string {
+  return '# fleitexLink: automatic router setup script disabled. Use the authenticated router agent.';
+}
+
 export type HotspotCycle = 'hourly' | 'daily' | 'weekly' | 'monthly' | 'custom';
 
 export interface HotspotConfig {
