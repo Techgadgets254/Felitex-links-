@@ -267,7 +267,7 @@ export function HotspotPortal({
       setErrorMsg('The MikroTik captive-portal login details are missing. Disconnect from FleitexLink-Free, reconnect, and open the Wi-Fi sign-in page again.');
       return;
     }
-    if (!/^https?:\\/\\//i.test(loginOnly)) {
+    if (!/^https?:\/\//i.test(loginOnly)) {
       setErrorMsg('The MikroTik supplied an invalid login address. Reconnect to FleitexLink-Free and try again.');
       return;
     }
