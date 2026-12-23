@@ -91,12 +91,13 @@ export function DashboardHome({
   }, [customers, payments]);
 
   const wan = mikrotik?.interfaces.find((i) => i.role === 'wan');
-  const currentDownload = wan?.rxMbps ?? 94.6;
-  const currentUpload = wan?.txMbps ?? 31.4;
-  const combinedThroughput = Math.round(currentDownload + currentUpload);
-  const cpuPercent = mikrotik?.router.cpuPercent ?? 34;
-  const memoryPercent = mikrotik?.router.memoryPercent ?? 52;
-  const uptime = mikrotik?.router.uptime ?? '18d 06h 42m';
+  const routerTelemetryLive = mikrotik?.mode === 'live';
+  const currentDownload = wan?.rxMbps;
+  const currentUpload = wan?.txMbps;
+  const combinedThroughput = Math.round((currentDownload || 0) + (currentUpload || 0));
+  const cpuPercent = routerTelemetryLive ? mikrotik?.router.cpuPercent || 0 : 0;
+  const memoryPercent = routerTelemetryLive ? mikrotik?.router.memoryPercent || 0 : 0;
+  const uptime = routerTelemetryLive ? mikrotik?.router.uptime || 'Not reported' : 'Not available';
 
   const chartSeries = useMemo(() => {
     const source = mikrotik?.history[timeframe] ?? [];
@@ -182,45 +183,39 @@ export function DashboardHome({
             icon={<Users className="w-4 h-4" />}
             value={metrics.total}
             label="Total customers"
-            delta="+8%"
-            positive
+
           />
           <KpiCounter
             icon={<Wifi className="w-4 h-4" />}
             value={metrics.active}
             label="Active subscribers"
-            delta="+5%"
-            positive
+
           />
           <KpiCounter
             icon={<WifiOff className="w-4 h-4" />}
             value={metrics.disconnected}
             label="Disconnected"
-            delta="-2%"
-            positive={false}
+
           />
           <KpiCounter
             icon={<Clock className="w-4 h-4" />}
             value={metrics.pendingPayments}
             label="Pending payments"
-            delta={metrics.pendingPayments > 0 ? 'Due' : 'Clear'}
-            positive={metrics.pendingPayments === 0}
+
           />
           <KpiCounter
             icon={<Wallet className="w-4 h-4" />}
             value={metrics.revenueMonth}
             prefix="KES "
             label="Revenue (month)"
-            delta="+14%"
-            positive
+
           />
           <KpiCounter
             icon={<Activity className="w-4 h-4" />}
             value={metrics.mrr}
             prefix="KES "
             label="Recurring (MRR)"
-            delta="+11%"
-            positive
+
           />
         </div>
       </div>
@@ -357,13 +352,10 @@ export function DashboardHome({
                   Network performance
                 </h2>
                 <p className="text-xs text-[var(--text-muted)]">
-                  {mikrotik?.router.model ?? 'MikroTik hAP lite'} · JTL uplink
+                  {routerTelemetryLive ? `${mikrotik?.router.model || 'MikroTik router'} · RouterOS ${mikrotik?.router.routerOsVersion || 'version not reported'}` : 'Router telemetry awaiting verified discovery'}
                 </p>
               </div>
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                <TrendingUp className="w-3.5 h-3.5" />
-                +10%
-              </span>
+              <span className="text-xs text-[var(--text-muted)]">{routerTelemetryLive ? 'Live router readings' : 'No simulated readings'}</span>
             </div>
 
             <div className="my-2">
@@ -371,7 +363,7 @@ export function DashboardHome({
                 value={combinedThroughput}
                 max={160}
                 unit="Mbps"
-                caption={`${Math.round((combinedThroughput / 160) * 100)}% utilization`}
+                caption={routerTelemetryLive && wan ? `${Math.round((combinedThroughput / 160) * 100)}% utilization` : 'Waiting for live interface counters'}
               />
             </div>
 
@@ -380,25 +372,20 @@ export function DashboardHome({
                 <div className="rounded-2xl px-3 py-2.5 bg-black/[0.03] dark:bg-white/[0.04]">
                   <p className="text-[var(--text-muted)] mb-0.5">Download</p>
                   <p className="font-mono-num text-sm font-semibold text-[var(--text-primary)]">
-                    <AnimatedNumber value={currentDownload} decimals={1} suffix=" Mbps" />
+                    {routerTelemetryLive && currentDownload !== undefined ? <AnimatedNumber value={currentDownload} decimals={1} suffix=" Mbps" /> : '—'}
                   </p>
                 </div>
                 <div className="rounded-2xl px-3 py-2.5 bg-black/[0.03] dark:bg-white/[0.04]">
                   <p className="text-[var(--text-muted)] mb-0.5">Upload</p>
                   <p className="font-mono-num text-sm font-semibold text-[var(--text-primary)]">
-                    <AnimatedNumber value={currentUpload} decimals={1} suffix=" Mbps" />
+                    {routerTelemetryLive && currentUpload !== undefined ? <AnimatedNumber value={currentUpload} decimals={1} suffix=" Mbps" /> : '—'}
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center justify-around gap-3 pt-1">
-                <ElasticResourceGauge label="CPU load" value={cpuPercent} sublabel="hAP lite" size="sm" />
-                <ElasticResourceGauge
-                  label="Memory"
-                  value={memoryPercent}
-                  sublabel={`${mikrotik?.router.memoryUsedMb ?? 16.6}/${mikrotik?.router.memoryTotalMb ?? 32} MB`}
-                  size="sm"
-                />
+                {routerTelemetryLive ? <ElasticResourceGauge label="CPU load" value={cpuPercent} sublabel="RouterOS" size="sm" /> : <div className="text-xs text-[var(--text-muted)] text-center">CPU<br />Not reported</div>}
+                {routerTelemetryLive ? <ElasticResourceGauge label="Memory" value={memoryPercent} sublabel={`${mikrotik?.router.memoryUsedMb ?? 0}/${mikrotik?.router.memoryTotalMb ?? 0} MB`} size="sm" /> : <div className="text-xs text-[var(--text-muted)] text-center">Memory<br />Not reported</div>}
                 <div className="flex flex-col items-center text-center px-2">
                   <span className="font-mono-num text-sm font-semibold text-[var(--text-primary)]">{uptime}</span>
                   <span className="mt-1 text-[11px] font-medium text-[var(--text-primary)]">Uptime</span>
