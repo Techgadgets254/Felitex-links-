@@ -477,6 +477,22 @@ export async function testMikrotikConnection(input: MikrotikConfigInput): Promis
     vpnOnlyAdmin: input.vpnOnlyAdmin ?? runtimeConfig.vpnOnlyAdmin,
   };
 
+  // Production must return standby immediately. Router configuration is persisted
+  // by the authenticated dashboard router-save endpoint; do not touch the legacy
+  // billing store here, because it can block a serverless request until timeout.
+  // The Ubuntu connector performs the actual LAN-side RouterOS health check.
+  if (isPostgresAuthoritative()) {
+    runtimeConfig.lastConnected = false;
+    runtimeConfig.lastLatencyMs = null;
+    return {
+      connected: false,
+      latencyMs: null,
+      message: 'Standby: cloud-to-router probing is disabled. Router settings are saved; register the Ubuntu connector to verify RouterOS from your LAN.',
+      mode: 'standby',
+      vpnWarning,
+    };
+  }
+
   await runBillingTransaction((db) => {
     const r = db.routers[0];
     if (r) {
@@ -493,20 +509,6 @@ export async function testMikrotikConnection(input: MikrotikConfigInput): Promis
       r.updatedAt = new Date().toISOString();
     }
   });
-
-  // Production router access must originate from the registered LAN connector.
-  // Vercel must never attempt to open a private MikroTik management socket.
-  if (isPostgresAuthoritative()) {
-    runtimeConfig.lastConnected = false;
-    runtimeConfig.lastLatencyMs = null;
-    return {
-      connected: false,
-      latencyMs: null,
-      message: 'Cloud-to-router probing is disabled. Save this router profile, register the Ubuntu connector, and let the local agent verify RouterOS access.',
-      mode: 'standby',
-      vpnWarning,
-    };
-  }
 
   const plainPassword = getPlaintextPassword();
   const result =
