@@ -59,10 +59,10 @@ export function NetworkMikrotikView({
 }: NetworkMikrotikProps) {
   const [form, setForm] = useState({
     name: routerConfig?.name || 'hAP lite Core',
-    host: routerConfig?.host || '192.168.88.1',
+    host: routerConfig?.host || '192.168.0.10',
     apiPort: routerConfig?.apiPort || 8728,
     protocol: (routerConfig?.protocol || 'api') as 'api' | 'api-ssl' | 'rest',
-    username: routerConfig?.username || 'admin',
+    username: routerConfig?.username || 'fleitex-test',
     password: '',
     location: routerConfig?.location || 'Main Distribution Rack',
   });
@@ -341,28 +341,31 @@ export function NetworkMikrotikView({
                 </LiquidButton>
               </div>
             </form>
-            {routerConfig && (
-              <div className="mt-5 border-t border-[var(--border)] pt-4 space-y-3">
-                <div>
-                  <h3 className="text-sm font-semibold">Ubuntu local connector</h3>
-                  <p className="text-xs text-[var(--text-muted)] mt-1">Connect this router through your Ubuntu computer. The connector uses outbound HTTPS and starts with read-only RouterOS access.</p>
-                </div>
-                <LiquidButton type="button" variant="primary" disabled={registeringConnector} onClick={handleRegisterConnector}>
-                  <Activity className="w-4 h-4" />
-                  {registeringConnector ? 'Registering connector…' : 'Register Ubuntu Connector'}
-                </LiquidButton>
-                {connectorError && <p className="text-xs text-rose-600">{connectorError}</p>}
-                {connectorToken && (
-                  <div className="rounded-xl bg-black/[0.04] dark:bg-white/[0.05] p-3 space-y-2">
-                    <p className="text-xs font-semibold">One-time connector token — copy it now</p>
-                    <textarea readOnly value={connectorToken} rows={3} className="field-input w-full font-mono-num text-xs" onFocus={(e) => e.currentTarget.select()} />
-                    <button type="button" className="text-xs font-semibold underline" onClick={() => void navigator.clipboard?.writeText(connectorToken)}>Copy token</button>
-                    <p className="text-xs text-[var(--text-muted)]">On Ubuntu run <code>cd ~/Felitex-links- && git pull && sudo bash agent/install.sh</code>. Then edit <code>/etc/fleitexlink/agent.env</code>, paste this token, and enter the existing MikroTik read-only account password. Start the service only after replacing both placeholders.</p>
-                    <p className="text-xs text-amber-700 dark:text-amber-300">This token is shown once. If you lose it, register a new connector token.</p>
-                  </div>
-                )}
+            <div className="mt-5 border-t border-[var(--border)] pt-4 space-y-3">
+              <div>
+                <h3 className="text-sm font-semibold">Ubuntu local connector</h3>
+                <p className="text-xs text-[var(--text-muted)] mt-1">Connect this router through your Ubuntu computer. The connector uses outbound HTTPS and starts with read-only RouterOS access.</p>
               </div>
-            )}
+              {!routerConfig && (
+                <p className="rounded-xl bg-amber-500/10 text-amber-800 dark:text-amber-300 p-3 text-xs">
+                  First enter the router details above and select <strong>Test Connection</strong>. FleitexLink will save the router configuration. This registration button will then become available.
+                </p>
+              )}
+              <LiquidButton type="button" variant="primary" disabled={!routerConfig || registeringConnector} onClick={handleRegisterConnector}>
+                <Activity className="w-4 h-4" />
+                {registeringConnector ? 'Registering connector…' : 'Register Ubuntu Connector'}
+              </LiquidButton>
+              {connectorError && <p className="text-xs text-rose-600">{connectorError}</p>}
+              {connectorToken && (
+                <div className="rounded-xl bg-black/[0.04] dark:bg-white/[0.05] p-3 space-y-2">
+                  <p className="text-xs font-semibold">One-time connector token — copy it now</p>
+                  <textarea readOnly value={connectorToken} rows={3} className="field-input w-full font-mono-num text-xs" onFocus={(e) => e.currentTarget.select()} />
+                  <button type="button" className="text-xs font-semibold underline" onClick={() => void navigator.clipboard?.writeText(connectorToken)}>Copy token</button>
+                  <p className="text-xs text-[var(--text-muted)]">On Ubuntu run <code>sudo nano /etc/fleitexlink/agent.env</code>, paste the token into <code>FLEITEX_AGENT_TOKEN</code>, and enter the existing MikroTik read-only account password in <code>MIKROTIK_PASSWORD</code>. Start the service only after replacing both placeholders.</p>
+                  <p className="text-xs text-amber-700 dark:text-amber-300">This token is shown once. If you lose it, register a new connector token.</p>
+                </div>
+              )}
+            </div>
           </LiquidCard>
 
           <LiquidCard className="lg:col-span-6 p-6 flex flex-col justify-between">
