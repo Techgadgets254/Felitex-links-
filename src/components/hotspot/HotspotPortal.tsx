@@ -665,7 +665,7 @@ export function HotspotPortal({
                         Choose your Wi-Fi package
                       </h1>
                       <p className="text-xs text-[var(--text-secondary)] mt-1">
-                        Tap a glass plan card to morph straight into M-Pesa checkout.
+                        Choose a package to review its speed, duration and price. Payments will open after Safaricom setup.
                       </p>
                     </div>
 
@@ -752,7 +752,7 @@ export function HotspotPortal({
                                 setStage('checkout');
                               }}
                             >
-                              Purchase
+                              Select package
                             </LiquidButton>
                           </div>
                         </motion.div>
@@ -782,9 +782,9 @@ export function HotspotPortal({
                   </button>
 
                   <div>
-                    <h1 className="font-display text-2xl font-semibold tracking-tight">M-Pesa checkout</h1>
+                    <h1 className="font-display text-2xl font-semibold tracking-tight">Package selected</h1>
                     <p className="text-xs text-[var(--text-secondary)] mt-1">
-                      Enter your Safaricom number to receive an instant STK Push prompt.
+                      Your package is ready to purchase. M-Pesa payments will be enabled after Safaricom Daraja setup.
                     </p>
                   </div>
 
@@ -807,13 +807,27 @@ export function HotspotPortal({
                     </div>
                   </div>
 
+                  <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-2">
+                    <p className="text-sm font-semibold text-[var(--text-primary)]">M-Pesa checkout temporarily unavailable</p>
+                    <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                      We are completing Safaricom payment registration. No money will be requested or deducted today, and selecting a package will not activate internet access.
+                    </p>
+                  </div>
+                  <LiquidButton variant="glass" disabled className="w-full opacity-60 cursor-not-allowed">
+                    <Lock className="w-4 h-4" />
+                    Payments opening after Safaricom setup
+                  </LiquidButton>
+                  <LiquidButton variant="ghost" onClick={() => setStage('packages')} className="w-full">
+                    <ArrowLeft className="w-4 h-4" /> Choose another package
+                  </LiquidButton>
                   {errorMsg && (
                     <p className="text-xs text-red-600 dark:text-red-400 bg-red-500/10 rounded-2xl px-4 py-2.5">
                       {errorMsg}
                     </p>
                   )}
 
-                  <form onSubmit={handleMpesaCheckout} className="space-y-4">
+                  {/* Checkout form intentionally withheld until verified Daraja credentials are configured. */}
+                  {false && <form onSubmit={handleMpesaCheckout} className="space-y-4">
                     <label className="block space-y-1.5">
                       <span className="text-xs font-medium text-[var(--text-secondary)]">
                         Safaricom M-Pesa phone number
@@ -867,7 +881,7 @@ export function HotspotPortal({
                         />
                       )}
                     </div>
-                  </form>
+                  </form>}
                 </motion.section>
               )}
 
