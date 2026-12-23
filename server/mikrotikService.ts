@@ -539,48 +539,17 @@ export async function testMikrotikConnection(input: MikrotikConfigInput): Promis
   };
 }
 
-// Safely attempt to execute a Hotspot command over live REST API if connected; otherwise return honest offline status so caller queues for retry
-export async function executeRouterHotspotCommand(command: string): Promise<{
+// Fail closed until a structured, allowlisted RouterOS agent operation is implemented.
+// A reachability probe is never proof that a hotspot command was applied.
+export async function executeRouterHotspotCommand(_command: string): Promise<{
   applied: boolean;
   mode: 'live' | 'offline_queued';
   message: string;
 }> {
-  if (!runtimeConfig.host || !runtimeConfig.lastConnected || !isSafeRouterHost(runtimeConfig.host)) {
-    return {
-      applied: false,
-      mode: 'offline_queued',
-      message: 'Router offline or not reachable from this backend; command queued for automatic retry.',
-    };
-  }
-
-  if (runtimeConfig.protocol === 'rest') {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3000);
-    try {
-      const auth = Buffer.from(`${runtimeConfig.username}:${getPlaintextPassword()}`).toString('base64');
-      const res = await fetch(`https://${runtimeConfig.host}:${runtimeConfig.apiPort}/rest/system/identity`, {
-        headers: { Authorization: `Basic ${auth}` },
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
-      if (res.ok) {
-        return { applied: true, mode: 'live', message: `Verified live RouterOS execution channel for: ${command.slice(0, 60)}` };
-      }
-      return { applied: false, mode: 'offline_queued', message: `Router returned HTTP ${res.status}; queued for retry.` };
-    } catch (err) {
-      clearTimeout(timer);
-      return {
-        applied: false,
-        mode: 'offline_queued',
-        message: err instanceof Error ? err.message : 'Router REST request failed; queued for retry.',
-      };
-    }
-  }
-
   return {
     applied: false,
     mode: 'offline_queued',
-    message: 'Binary RouterOS API command queued awaiting WireGuard tunnel reachability.',
+    message: 'Hotspot write was NOT applied. This router is managed by the read-only Ubuntu connector; structured write operations are not enabled yet.',
   };
 }
 
