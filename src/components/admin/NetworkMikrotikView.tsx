@@ -446,7 +446,7 @@ export function NetworkMikrotikView({
         </div>
       )}
 
-      {(mode === 'mikrotik' || mode === 'network') && <RouterDiscoveryPanel />}
+      {(mode === 'mikrotik' || mode === 'network') && <RouterDiscoveryPanel onDiscoveryComplete={onRefreshStatus} />}
 
       {/* WAN & LAN Interface Table */}
       <LiquidCard className="p-0 overflow-hidden">
