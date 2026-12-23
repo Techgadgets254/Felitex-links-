@@ -621,8 +621,8 @@ function KpiCounter({
   icon: React.ReactNode;
   value: number;
   label: string;
-  delta: string;
-  positive: boolean;
+  delta?: string;
+  positive?: boolean;
   prefix?: string;
 }) {
   return (
@@ -632,14 +632,16 @@ function KpiCounter({
         <span className="font-display text-lg font-semibold tracking-tight text-[var(--text-primary)] tabular-nums leading-none whitespace-nowrap">
           <AnimatedNumber value={value} prefix={prefix} />
         </span>
-        <span
-          className={`inline-flex items-center gap-0.5 text-[10px] font-medium whitespace-nowrap ${
-            positive ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500 dark:text-red-400'
-          }`}
-        >
-          {positive ? <TrendingUp className="w-2.5 h-2.5" /> : <TrendingDown className="w-2.5 h-2.5" />}
-          {delta}
-        </span>
+        {delta && (
+          <span
+            className={`inline-flex items-center gap-0.5 text-[10px] font-medium whitespace-nowrap ${
+              positive ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500 dark:text-red-400'
+            }`}
+          >
+            {positive ? <TrendingUp className="w-2.5 h-2.5" /> : <TrendingDown className="w-2.5 h-2.5" />}
+            {delta}
+          </span>
+        )}
       </div>
       <span className="mt-1 text-[11px] text-[var(--text-muted)] leading-tight whitespace-nowrap">{label}</span>
     </div>
