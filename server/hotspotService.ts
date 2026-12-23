@@ -1209,128 +1209,17 @@ export async function checkTrialEligibilityAsync(input: {
   return { eligible: true, macRandomizedWarning: macRandomized };
 }
 
-export async function startHotspotTrialAsync(input: {
+export async function startHotspotTrialAsync(_input: {
   tenantId?: string;
   macAddress?: string;
   deviceId?: string;
   ipAddress?: string;
   phone?: string;
 }) {
-  if (!isPostgresAuthoritative()) return startHotspotTrial(input);
-  // Free-trial activation is disabled until the physical router write path is verified.
-  // Never create a database session that is not backed by an actual RouterOS account.
   return {
     ok: false as const,
     status: 503,
-    error: 'Free trial is temporarily unavailable while router activation is being configured.',
-  };
-  const tenantId = input.tenantId || DEFAULT_PLATFORM_TENANT_KEY;
-  const cfg = await getHotspotConfigAsync(tenantId);
-  if (!cfg.enabled) {
-    return { ok: false as const, status: 403, error: 'Free trial Wi-Fi is currently disabled by the administrator.' };
-  }
-  const mac = normalizeMac(input.macAddress);
-  const macRandomized = isRandomizedMac(mac);
-  const deviceId = (input.deviceId || `dev-${crypto.createHash('sha256').update(mac).digest('hex').slice(0, 10)}`).slice(0, 64);
-  const phoneNormalized = input.phone ? normalizeKenyanPhone(input.phone) : null;
-  if ((cfg.requirePhoneVerification || (cfg.macRandomizationPolicy === 'require_phone_if_random' && macRandomized)) && !phoneNormalized) {
-    return { ok: false as const, status: 400, error: 'Please provide a valid phone number to start your free trial.' };
-  }
-
-  const eligibility = await checkTrialEligibilityAsync({
-    tenantId,
-    macAddress: mac,
-    deviceId,
-    phone: phoneNormalized || undefined,
-  });
-  if (eligibility.activeSession) {
-    const remainingSeconds = Math.max(
-      0,
-      Math.floor((eligibility.activeSession.expiresAt - Date.now()) / 1000)
-    );
-    return {
-      ok: true as const,
-      session: eligibility.activeSession,
-      remainingSeconds,
-      reused: true,
-    };
-  }
-  if (!eligibility.eligible) {
-    return {
-      ok: false as const,
-      status: 429,
-      error: eligibility.reason || 'This device is not eligible for another free trial.',
-    };
-  }
-
-  const reidHash = hashIdentifier(`${mac}:${deviceId}:${phoneNormalized || ''}`);
-  const now = Date.now();
-
-  const durationMs = cfg.trialDurationMinutes * 60_000;
-  const startedIso = new Date(now).toISOString();
-  const expiresIso = new Date(now + durationMs).toISOString();
-  const hsUser = `TRIAL-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-
-  await operationsRepository.recordTrial({
-    tenantId,
-    routerId: null,
-    deviceMac: mac,
-    deviceIdentifier: deviceId,
-    verifiedPhone: phoneNormalized,
-    macRandomizedFlag: macRandomized,
-    firstConnectionAt: startedIso,
-    trialStartedAt: startedIso,
-    trialExpiresAt: expiresIso,
-    trialStatus: 'active',
-    reidentifyHash: reidHash,
-  });
-
-  const sessionId = await operationsRepository.createSession({
-    id: crypto.randomUUID(),
-    tenantId,
-    routerId: null,
-    customerId: null,
-    customerLabel: phoneNormalized || mac,
-    packageId: null,
-    packageName: `Free ${cfg.trialDurationMinutes}-Minute Trial`,
-    sessionType: 'trial',
-    mode: 'simulated',
-    hotspotUsername: hsUser,
-    macAddress: mac,
-    deviceIdentifier: deviceId,
-    ipAddress: input.ipAddress || null,
-    phone: phoneNormalized,
-    downloadMbps: cfg.trialDownloadMbps,
-    uploadMbps: cfg.trialUploadMbps,
-    dataUsedMb: 0,
-    dataCapMb: 0,
-    startedAt: startedIso,
-    expiresAt: expiresIso,
-    status: 'active',
-    routerCommand: `/ip hotspot user add name="${hsUser}" limit-uptime=${cfg.trialDurationMinutes}m profile="trial-profile" mac-address=${mac}`,
-  });
-
-  return {
-    ok: true as const,
-    session: {
-      id: sessionId,
-      type: 'trial' as const,
-      routerId: getPrimaryRouterId(),
-      hotspotUsername: hsUser,
-      macAddress: mac,
-      deviceId,
-      ipAddress: input.ipAddress || '',
-      phone: phoneNormalized || undefined,
-      packageName: `Free ${cfg.trialDurationMinutes}-Minute Trial`,
-      downloadMbps: cfg.trialDownloadMbps,
-      uploadMbps: cfg.trialUploadMbps,
-      startedAt: now,
-      expiresAt: now + durationMs,
-      status: 'active' as const,
-      routerCommand: `/ip hotspot user add name="${hsUser}" limit-uptime=${cfg.trialDurationMinutes}m profile="trial-profile" mac-address=${mac}`,
-    },
-    remainingSeconds: Math.floor(durationMs / 1000),
-    reused: false,
+    error: 'Free trial is temporarily unavailable while real router activation is being configured.',
   };
 }
 
