@@ -76,7 +76,7 @@ interface RouterBackup {
   createdAt: string;
 }
 
-export function RouterDiscoveryPanel() {
+export function RouterDiscoveryPanel({ onDiscoveryComplete }: { onDiscoveryComplete?: () => Promise<void> }) {
   const [discovery, setDiscovery] = useState<DiscoverySnapshot | null>(null);
   const [liveResult, setLiveResult] = useState<unknown>(null);
   const [plans, setPlans] = useState<RouterPlan[]>([]);
@@ -116,6 +116,7 @@ export function RouterDiscoveryPanel() {
         if (status.job.status === 'succeeded' && status.job.result) {
           setLiveResult(status.job.result);
           setNotice('Live RouterOS discovery completed through the Ubuntu connector. Read-only; no router settings were changed.');
+          if (onDiscoveryComplete) await onDiscoveryComplete().catch(() => undefined);
           await loadPlans();
           return;
         }
