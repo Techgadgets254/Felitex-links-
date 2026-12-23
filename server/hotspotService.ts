@@ -821,35 +821,21 @@ export async function updateHotspotConfigAsync(
 
 export async function listHotspotPackagesAsync(
   includeUnavailable = false,
-  tenantId = DEFAULT_PLATFORM_TENANT_KEY
+  _tenantId = DEFAULT_PLATFORM_TENANT_KEY
 ): Promise<HotspotPackageItem[]> {
-  if (!isPostgresAuthoritative()) return listHotspotPackages(includeUnavailable);
-  const rows = await legacyRepository.listPackages(tenantId, !includeUnavailable);
-  return rows.map((p) => ({
-    id: p.id,
-    name: p.name,
-    priceKes: p.priceKes,
-    downloadMbps: p.downloadMbps,
-    uploadMbps: p.uploadMbps,
-    billingCycle: p.billingCycle,
-    durationMinutes: p.durationMinutes,
-    durationLabel: p.durationLabel,
-    dataAllowanceGb: p.dataAllowanceGb,
-    description: p.description,
-    available: p.available,
-  }));
+  // Public Wi-Fi passes are a separate catalog from monthly /client broadband plans.
+  // Never read the legacy packages table here: it contains the customer broadband plans.
+  return listHotspotPackages(includeUnavailable);
 }
 
 export async function syncHotspotPackagesFromAdminAsync(
   items: HotspotPackageItem[],
-  tenantId = DEFAULT_PLATFORM_TENANT_KEY,
-  ownerId = 'admin'
+  _tenantId = DEFAULT_PLATFORM_TENANT_KEY,
+  _ownerId = 'admin'
 ): Promise<number> {
-  if (!isPostgresAuthoritative()) {
-    syncHotspotPackagesFromAdmin(items);
-    return items.length;
-  }
-  return legacyRepository.syncPackages(tenantId, ownerId, items);
+  // Keep hotspot catalog writes isolated from the legacy /client packages table.
+  syncHotspotPackagesFromAdmin(items);
+  return items.length;
 }
 
 export async function listHotspotSessionsAsync(
