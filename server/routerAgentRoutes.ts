@@ -203,7 +203,6 @@ routerAgentRouter.post('/jobs/provision-test-user', async (req, res) => {
         [tenantId, routerId],
       );
       if (!agent.rows[0]) throw new Error('The router connector is offline. Bring the Ubuntu connector online first.');
-      const comment = 'fleitexlink:pending-job';
       const inserted = await client.query(
         `INSERT INTO router_agent_jobs
          (tenant_id, router_id, agent_id, job_type, payload, max_attempts)
