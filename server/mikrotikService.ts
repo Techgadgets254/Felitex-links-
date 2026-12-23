@@ -1090,11 +1090,10 @@ export async function getMikrotikStatusSnapshotAsync(tenantId?: string): Promise
   };
 }
 
-export function generateBandwidthCsv(interfaceFilter?: string): string {
-  const history = buildBandwidthHistory();
-  const rows = [...history.daily, ...history.weekly, ...history.monthly].filter(
-    (p) => !interfaceFilter || interfaceFilter === 'all' || p.interfaceName === interfaceFilter
-  );
+export function generateBandwidthCsv(_interfaceFilter?: string): string {
+  // No RouterOS interface counters are currently collected by the read-only agent.
+  // Return an honest empty export instead of inventing historical traffic samples.
+  const rows: BandwidthPoint[] = [];
 
   const escapeCsv = (value: string | number) => {
     const str = String(value);
