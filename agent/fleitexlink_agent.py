@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """fleitexLink outbound Ubuntu connector. Supports read-only RouterOS discovery only."""
+import hashlib
 import json
 import os
 import socket
@@ -103,9 +104,19 @@ class RouterOS:
         if not response or response[0] == "!trap":
             self.sock.close()
             raise RuntimeError("RouterOS API authentication failed.")
-        if response[0] == "!done" and any("ret=" in word for word in response):
-            self.sock.close()
-            raise RuntimeError("RouterOS legacy challenge login is not supported by this connector build.")
+        challenge = next((word.split("=", 1)[1] for word in response[1:] if word.startswith("ret=")), None)
+        if response[0] == "!done" and challenge:
+            try:
+                challenge_bytes = bytes.fromhex(challenge)
+            except ValueError:
+                self.sock.close()
+                raise RuntimeError("RouterOS returned an invalid legacy login challenge.")
+            digest = hashlib.md5(b"\\x00" + ROUTER_PASSWORD.encode("utf-8") + challenge_bytes).hexdigest()
+            write_sentence(self.sock, ["/login", "=name=" + ROUTER_USER, "=response=00" + digest])
+            response = read_sentence(self.sock)
+            if not response or response[0] != "!done":
+                self.sock.close()
+                raise RuntimeError("RouterOS API challenge authentication failed.")
 
     def command(self, path):
         write_sentence(self.sock, [path])
