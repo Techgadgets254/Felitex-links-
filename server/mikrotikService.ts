@@ -8,7 +8,8 @@ import {
   runBillingTransaction,
 } from './billingStore.ts';
 import { isPostgresAuthoritative } from './config.ts';
-import { DEFAULT_PLATFORM_TENANT_KEY, legacyRepository } from './repositories/legacyRepository.ts';
+import { withTenantTransaction } from './db/postgres.ts';
+import { DEFAULT_PLATFORM_TENANT_KEY, legacyRepository, resolveTenantUuid } from './repositories/legacyRepository.ts';
 import { operationsRepository } from './repositories/operationsRepository.ts';
 import { decryptSecret, encryptSecret, isEncryptionKeyPersistent, maskSecret } from './cryptoService.ts';
 import { getDownstreamTopologySummary, recordRouterHealthCheck } from './monitoringService.ts';
@@ -922,109 +923,41 @@ export async function listRouterPlansAndBackupsAsync(tenantId?: string) {
 
 export function getMikrotikStatusSnapshot(): MikrotikStatusPayload {
   const configured = Boolean(runtimeConfig.host && isSafeRouterHost(runtimeConfig.host));
-  const tick = Math.floor(Date.now() / 5000);
-  const jitter = (offset: number) => Math.sin((tick + offset) * 0.7) * 2.4;
-
-  const dlTotal = Number(Math.max(42, 94.6 + jitter(0)).toFixed(1));
-  const ulTotal = Number(Math.max(12, 31.4 + jitter(2) * 0.45).toFixed(1));
-
-  const interfaces: InterfaceMetric[] = [
-    {
-      name: 'ether1-JTL',
-      label: 'WAN · JTL Fiber Uplink',
-      role: 'wan',
-      status: 'up',
-      rxMbps: dlTotal,
-      txMbps: ulTotal,
-      rxBytesTotal: 1_842_310_922_000,
-      txBytesTotal: 618_942_118_000,
-      linkSpeed: '100 Mbps Full Duplex',
-    },
-    {
-      name: 'ether2-Switch1',
-      label: 'LAN · Switch A (Estate North)',
-      role: 'lan-switch',
-      status: 'up',
-      rxMbps: Number((ulTotal * 0.54).toFixed(1)),
-      txMbps: Number((dlTotal * 0.55).toFixed(1)),
-      rxBytesTotal: 342_118_450_000,
-      txBytesTotal: 998_421_910_000,
-      linkSpeed: '100 Mbps Full Duplex',
-      connectedClients: 18,
-    },
-    {
-      name: 'ether3-Switch2',
-      label: 'LAN · Switch B (Estate South)',
-      role: 'lan-switch',
-      status: 'up',
-      rxMbps: Number((ulTotal * 0.39).toFixed(1)),
-      txMbps: Number((dlTotal * 0.39).toFixed(1)),
-      rxBytesTotal: 251_889_100_000,
-      txBytesTotal: 718_224_810_000,
-      linkSpeed: '100 Mbps Full Duplex',
-      connectedClients: 14,
-    },
-    {
-      name: 'ether4-Local',
-      label: 'LAN · Management Port',
-      role: 'lan-local',
-      status: 'up',
-      rxMbps: Number(Math.max(0.4, 2.8 + jitter(4) * 0.15).toFixed(1)),
-      txMbps: Number(Math.max(0.6, 3.9 + jitter(5) * 0.15).toFixed(1)),
-      rxBytesTotal: 18_441_220_000,
-      txBytesTotal: 44_981_110_000,
-      linkSpeed: '100 Mbps Full Duplex',
-      connectedClients: 2,
-    },
-    {
-      name: 'wlan1-AP',
-      label: 'WLAN · Rack Diagnostic AP',
-      role: 'wlan',
-      status: 'up',
-      rxMbps: Number(Math.max(0.2, 1.4 + jitter(6) * 0.1).toFixed(1)),
-      txMbps: Number(Math.max(0.4, 2.6 + jitter(7) * 0.1).toFixed(1)),
-      rxBytesTotal: 6_420_112_000,
-      txBytesTotal: 19_221_440_000,
-      linkSpeed: '2.4 GHz · 802.11n',
-      connectedClients: 1,
-    },
-  ];
-
   return {
-    mode: runtimeConfig.lastConnected ? 'live' : 'standby',
-    connected: runtimeConfig.lastConnected,
-    latencyMs: runtimeConfig.lastLatencyMs,
+    mode: 'standby',
+    connected: false,
+    latencyMs: null,
     message: configured
-      ? `Target ${runtimeConfig.host}:${runtimeConfig.apiPort} configured (${runtimeConfig.protocol.toUpperCase()}). Run Test Connection for a live RouterOS probe.`
-      : 'MikroTik credentials not yet linked. Configure router IP and press Test Connection.',
+      ? 'Router settings are saved. Live readings will appear after a successful read-only discovery through the Ubuntu connector.'
+      : 'Router settings are not configured.',
     router: {
       id: getPrimaryRouterId(),
       name: runtimeConfig.name,
-      model: 'MikroTik hAP lite (RB941-2nD)',
-      routerOsVersion: runtimeConfig.routerOsVersion,
-      host: runtimeConfig.host || '192.168.88.1',
+      model: 'MikroTik router',
+      routerOsVersion: 'Not verified',
+      host: runtimeConfig.host || 'Not configured',
       apiPort: runtimeConfig.apiPort,
       protocol: runtimeConfig.protocol,
       location: runtimeConfig.location,
-      uplinkProvider: 'JTL (Jamii Telecommunications)',
-      wanIp: '197.248.x.x',
-      wanStatus: 'up',
-      cpuPercent: Math.min(92, Math.max(12, Math.round(34 + jitter(1) * 2.5))),
-      memoryPercent: 52,
-      memoryUsedMb: 16.6,
-      memoryTotalMb: 32,
-      uptime: '18d 06h 42m',
-      temperatureC: 41,
+      uplinkProvider: 'Not verified',
+      wanIp: 'Not reported',
+      wanStatus: 'down',
+      cpuPercent: 0,
+      memoryPercent: 0,
+      memoryUsedMb: 0,
+      memoryTotalMb: 0,
+      uptime: 'Not available',
+      temperatureC: 0,
       wireguardEnabled: runtimeConfig.wireguardEnabled,
-      wireguardInterface: 'wg-fleitexlink',
+      wireguardInterface: 'Not verified',
       wireguardPeerIp: runtimeConfig.wireguardPeerIp,
       vpnOnlyAdmin: runtimeConfig.vpnOnlyAdmin,
-      apiUserGroup: 'fleitexlink-api',
+      apiUserGroup: 'Not verified',
       secretStatus: maskSecret(runtimeConfig.encryptedPassword),
       encryptionPersistent: isEncryptionKeyPersistent(),
     },
-    interfaces,
-    history: buildBandwidthHistory(),
+    interfaces: [],
+    history: { daily: [], weekly: [], monthly: [] },
     queueLog: Array.from(queueState.values()).slice(-20).reverse(),
     lastCheckedAt: new Date().toISOString(),
   };
@@ -1081,10 +1014,65 @@ export async function applySimpleQueueAsync(
 export async function getMikrotikStatusSnapshotAsync(tenantId?: string): Promise<MikrotikStatusPayload> {
   const snap = getMikrotikStatusSnapshot();
   if (!isPostgresAuthoritative()) return snap;
+
   const scopedTenant = tenantId || DEFAULT_PLATFORM_TENANT_KEY;
-  const queues = await legacyRepository.listSimpleQueues(scopedTenant).catch(() => []);
+  const tenantUuid = resolveTenantUuid(scopedTenant);
+  const [queues, latest] = await Promise.all([
+    legacyRepository.listSimpleQueues(scopedTenant).catch(() => []),
+    withTenantTransaction({ tenantId: tenantUuid }, async (client) => {
+      const result = await client.query(
+        `SELECT j.result, j.created_at
+         FROM router_agent_jobs j
+         JOIN routers r ON r.id = j.router_id
+         WHERE j.tenant_id = $1
+           AND (r.id::text = $2 OR r.legacy_id = $2)
+           AND j.job_type = 'readonly_discovery'
+           AND j.status = 'succeeded'
+         ORDER BY j.created_at DESC
+         LIMIT 1`,
+        [tenantUuid, getPrimaryRouterId()],
+      );
+      return result.rows[0] || null;
+    }).catch(() => null),
+  ]);
+
+  const result = (latest?.result || {}) as Record<string, any>;
+  const resource = Array.isArray(result.system_resource_print) ? result.system_resource_print[0] : null;
+  const hasLiveResource = Boolean(resource && resource['total-memory'] && resource['free-memory']);
+  const totalBytes = hasLiveResource ? Number(resource['total-memory']) : 0;
+  const freeBytes = hasLiveResource ? Number(resource['free-memory']) : 0;
+  const totalMb = totalBytes > 0 ? totalBytes / 1024 / 1024 : 0;
+  const usedMb = totalBytes > 0 ? Math.max(0, totalBytes - freeBytes) / 1024 / 1024 : 0;
+  const memoryPercent = totalBytes > 0 ? Math.round((usedMb / totalMb) * 100) : 0;
+  const cpuPercent = hasLiveResource ? Number(resource['cpu-load'] || 0) : 0;
+  const identity = Array.isArray(result.system_identity_print) ? result.system_identity_print[0] : null;
+  const defaultRoute = Array.isArray(result.ip_route_print)
+    ? result.ip_route_print.find((route: Record<string, string>) => route['dst-address'] === '0.0.0.0/0' && route.active === 'true')
+    : null;
+  const routerOsVersion = hasLiveResource ? String(resource.version || 'Not reported') : 'Not verified';
+  const boardModel = hasLiveResource ? String(resource['board-name'] || 'MikroTik router') : 'MikroTik router';
+
   return {
     ...snap,
+    mode: hasLiveResource ? 'live' : 'standby',
+    connected: hasLiveResource,
+    message: hasLiveResource
+      ? 'Live read-only RouterOS telemetry from the Ubuntu connector. Traffic counters and temperature are not yet reported by this discovery job.'
+      : 'No successful RouterOS resource discovery is available yet. Displaying no simulated telemetry.',
+    router: {
+      ...snap.router,
+      name: identity?.name ? String(identity.name) : snap.router.name,
+      model: boardModel,
+      routerOsVersion,
+      wanStatus: defaultRoute ? 'up' : 'down',
+      cpuPercent: Number.isFinite(cpuPercent) ? Math.max(0, Math.min(100, cpuPercent)) : 0,
+      memoryPercent,
+      memoryUsedMb: Number(usedMb.toFixed(1)),
+      memoryTotalMb: Number(totalMb.toFixed(1)),
+      uptime: hasLiveResource ? String(resource.uptime || 'Not reported') : 'Not available',
+    },
+    interfaces: [],
+    history: { daily: [], weekly: [], monthly: [] },
     queueLog: queues.map((q) => ({
       id: q.id,
       targetIp: q.targetIp,
@@ -1093,6 +1081,7 @@ export async function getMikrotikStatusSnapshotAsync(tenantId?: string): Promise
       state: q.state,
       appliedAt: q.appliedAt,
     })),
+    lastCheckedAt: latest?.created_at ? new Date(latest.created_at).toISOString() : new Date().toISOString(),
   };
 }
 
