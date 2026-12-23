@@ -353,7 +353,7 @@ export function buildWireguardPeerScript(serverEndpoint = 'vpn.your-isp.example:
 /interface wireguard peers add interface="wg-fleitexlink" public-key="${serverPubKey}" endpoint-address="${serverEndpoint.split(':')[0]}" endpoint-port=${serverEndpoint.split(':')[1] || '51820'} allowed-address=10.99.0.1/32 persistent-keepalive=25s`;
 }
 
-export export function getMikrotikStatusSnapshot(): MikrotikStatusPayload {
+export function getMikrotikStatusSnapshot(): MikrotikStatusPayload {
   const configured = Boolean(runtimeConfig.host && isSafeRouterHost(runtimeConfig.host));
   return {
     mode: 'standby',
