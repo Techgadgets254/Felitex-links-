@@ -256,38 +256,33 @@ export function HotspotPortal({
       setErrorMsg('Enter a valid Kenyan phone number (07XXXXXXXX, 01XXXXXXXX, 254XXXXXXXXX, or +254XXXXXXXXX).');
       return;
     }
+
+    // RouterOS owns the trial timer and session enforcement. Ask the captive
+    // portal's own login endpoint to start its native T-MAC trial; never fake
+    // an active session in the browser.
+    const loginOnly = params.get('link-login-only') || params.get('link-login');
+    const originalDestination = params.get('link-orig') || params.get('dst') || window.location.origin + '/hotspot';
+    const mac = routerMac.trim();
+    if (!loginOnly || !mac) {
+      setErrorMsg('The MikroTik captive-portal login details are missing. Disconnect from FleitexLink-Free, reconnect, and open the Wi-Fi sign-in page again.');
+      return;
+    }
+    if (!/^https?:\\/\\//i.test(loginOnly)) {
+      setErrorMsg('The MikroTik supplied an invalid login address. Reconnect to FleitexLink-Free and try again.');
+      return;
+    }
+
     setSubmitting(true);
     setStage('activating');
     try {
-      const res = await fetch('/api/hotspot/trial/start', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          macAddress: routerMac,
-          deviceId,
-          ipAddress: routerIp,
-          phone: config.requirePhoneVerification ? normalizeKenyanPhone(trialPhone) : undefined,
-        }),
-      });
-      const data = (await res.json()) as {
-        error?: string;
-        session?: ActiveSession;
-        remainingSeconds?: number;
-      };
-      if (!res.ok) {
-        setErrorMsg(data.error || 'Free trial is unavailable for this device.');
-        setStage(res.status === 409 ? 'expired' : 'welcome');
-        return;
-      }
-      if (data.session) {
-        setSession(data.session);
-        setRemainingSeconds(data.remainingSeconds ?? config.trialDurationMinutes * 60);
-        window.setTimeout(() => setStage('active'), 480);
-      }
+      const loginUrl = new URL(loginOnly);
+      loginUrl.searchParams.set('username', `T-${mac.replace(/-/g, ':')}`);
+      loginUrl.searchParams.set('dst', originalDestination);
+      loginUrl.searchParams.set('popup', 'true');
+      window.location.assign(loginUrl.toString());
     } catch {
-      setErrorMsg('Unable to reach the Wi-Fi authentication server. Please try again.');
+      setErrorMsg('Could not open the MikroTik trial login. Reconnect to FleitexLink-Free and try again.');
       setStage('welcome');
-    } finally {
       setSubmitting(false);
     }
   };
