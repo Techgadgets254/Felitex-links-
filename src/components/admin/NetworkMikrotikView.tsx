@@ -220,8 +220,8 @@ export function NetworkMikrotikView({
               icon={<Globe className="w-5 h-5 text-sky-500" />}
               title="JTL Fiber WAN"
               subtitle="ether1-JTL · Upstream"
-              meta={`${mikrotik?.router.wanIp || '197.248.x.x'}`}
-              status={mikrotik?.router.wanStatus || 'up'}
+              meta={mikrotik?.mode === 'live' ? (mikrotik.router.wanIp || 'WAN IP not reported') : 'Awaiting live discovery'}
+              status={mikrotik?.mode === 'live' ? mikrotik.router.wanStatus : 'unverified'}
             />
 
             <ConnectorArrow />
@@ -230,28 +230,21 @@ export function NetworkMikrotikView({
               className="lg:col-span-3"
               icon={<Router className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
               title={mikrotik?.router.name || 'MikroTik hAP lite'}
-              subtitle={mikrotik?.router.model || 'RB941-2nD · RouterOS 7'}
-              meta={`CPU ${mikrotik?.router.cpuPercent ?? 34}% · RAM ${mikrotik?.router.memoryPercent ?? 52}%`}
-              status={testResult?.connected ? 'online' : routerConfig?.status || 'unverified'}
+              subtitle={mikrotik?.router.model || 'MikroTik router · model pending'}
+              meta={mikrotik?.mode === 'live' ? `CPU ${mikrotik.router.cpuPercent}% · RAM ${mikrotik.router.memoryPercent}%` : 'Live readings not yet available'}
+              status={mikrotik?.mode === 'live' ? 'online' : routerConfig?.status || 'unverified'}
               highlight
             />
 
             <ConnectorArrow />
 
-            <div className="lg:col-span-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="lg:col-span-4">
               <TopologyNode
                 icon={<Network className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
-                title="Switch A (North)"
-                subtitle="ether2-Switch1"
-                meta={`${switchACount} assigned · ${mikrotik?.interfaces.find((i) => i.name === 'ether2-Switch1')?.txMbps ?? 52} Mbps`}
-                status="up"
-              />
-              <TopologyNode
-                icon={<Network className="w-4 h-4 text-indigo-500 dark:text-indigo-400" />}
-                title="Switch B (South)"
-                subtitle="ether3-Switch2"
-                meta={`${switchBCount} assigned · ${mikrotik?.interfaces.find((i) => i.name === 'ether3-Switch2')?.txMbps ?? 36} Mbps`}
-                status="up"
+                title="Router interfaces"
+                subtitle="Reported by RouterOS"
+                meta={mikrotik?.mode === 'live' ? `${mikrotik.interfaces.length} interfaces reported` : 'Waiting for live interface inventory'}
+                status={mikrotik?.mode === 'live' ? 'up' : 'unverified'}
               />
             </div>
           </div>
@@ -408,25 +401,20 @@ export function NetworkMikrotikView({
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs mb-5 items-center">
                 <div className="rounded-2xl p-3 bg-black/[0.03] dark:bg-white/[0.04] flex justify-center">
-                  <ElasticResourceGauge label="CPU" value={mikrotik?.router.cpuPercent ?? 34} size="md" />
+                  {mikrotik?.mode === 'live' ? <ElasticResourceGauge label="CPU" value={mikrotik.router.cpuPercent} size="md" /> : <p className="text-xs text-[var(--text-muted)]">CPU reading unavailable</p>}
                 </div>
                 <div className="rounded-2xl p-3 bg-black/[0.03] dark:bg-white/[0.04] flex justify-center">
-                  <ElasticResourceGauge
-                    label="Memory"
-                    value={mikrotik?.router.memoryPercent ?? 52}
-                    sublabel={`${mikrotik?.router.memoryUsedMb ?? 16.6} MB`}
-                    size="md"
-                  />
+                  {mikrotik?.mode === 'live' ? <ElasticResourceGauge label="Memory" value={mikrotik.router.memoryPercent} sublabel={`${mikrotik.router.memoryUsedMb}/${mikrotik.router.memoryTotalMb} MB used`} size="md" /> : <p className="text-xs text-[var(--text-muted)]">Memory reading unavailable</p>}
                 </div>
                 <div className="rounded-2xl p-4 bg-black/[0.03] dark:bg-white/[0.04] text-center">
                   <span className="text-[var(--text-muted)] block text-[11px]">Board temp</span>
                   <p className="mt-1.5 font-display text-2xl font-semibold font-mono-num">
-                    <AnimatedNumber value={mikrotik?.router.temperatureC ?? 41} suffix="°C" elastic />
+                    {mikrotik?.mode === 'live' && mikrotik.router.temperatureC > 0 ? <AnimatedNumber value={mikrotik.router.temperatureC} suffix="°C" elastic /> : '—'}
                   </p>
                 </div>
                 <div className="rounded-2xl p-4 bg-black/[0.03] dark:bg-white/[0.04] text-center">
                   <span className="text-[var(--text-muted)] block text-[11px]">Uptime</span>
-                  <p className="mt-1.5 font-mono-num text-sm font-semibold">{mikrotik?.router.uptime ?? '18d 06h'}</p>
+                  <p className="mt-1.5 font-mono-num text-sm font-semibold">{mikrotik?.mode === 'live' ? mikrotik.router.uptime : 'Not available'}</p>
                 </div>
               </div>
 
