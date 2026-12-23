@@ -478,6 +478,12 @@ dashboardRouter.post('/routers', requirePerm('routers:manage'), async (req, res)
     const tenantId = getTenant(req);
     const ownerId = actorOwnerId(req);
     const id = parsed.data.id || 'mikrotik-hap-lite-main';
+    // Platform-owner sessions may not have a tenant yet. Initialise the
+    // deterministic default workspace before inserting its first router so
+    // routers.tenant_id always references a real tenants.id row.
+    if (isPostgresAuthoritative()) {
+      await ensureTenantRowExists(tenantId);
+    }
     const item = isPostgresAuthoritative()
       ? await legacyRepository.upsertDashboardRouter(tenantId, ownerId, { ...parsed.data, id })
       : (() => {
