@@ -162,6 +162,13 @@ routerAgentRouter.post('/heartbeat', async (req, res) => {
        WHERE id=$1 AND revoked_at IS NULL`,
       [agent.id, req.ip || '', parsed.data.version || null],
     );
+    // A valid, authenticated direct heartbeat confirms this router is reachable
+    // through its registered MikroTik connector (not a full RouterOS API audit).
+    await client.query(
+      `UPDATE routers SET health_status='online', last_seen_at=NOW(), updated_at=NOW()
+       WHERE id=$1 AND revoked_at IS NULL`,
+      [agent.router_id],
+    );
   });
   res.json({ ok: true, serverTime: new Date().toISOString() });
 });
