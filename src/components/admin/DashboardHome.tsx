@@ -590,17 +590,17 @@ export function DashboardHome({
             <div className="flex items-center gap-5 text-xs">
               <div>
                 <p className="text-[var(--text-muted)]">Average</p>
-                <p className="font-mono-num font-semibold text-[var(--text-primary)]">{avgValue.toFixed(1)} Mbps</p>
+                <p className="font-mono-num font-semibold text-[var(--text-primary)]">{chartSeries.length ? `${avgValue.toFixed(1)} Mbps` : '—'}</p>
               </div>
               <div>
                 <p className="text-[var(--text-muted)]">Peak</p>
-                <p className="font-mono-num font-semibold text-[var(--text-primary)]">{peakValue.toFixed(1)} Mbps</p>
+                <p className="font-mono-num font-semibold text-[var(--text-primary)]">{chartSeries.length ? `${peakValue.toFixed(1)} Mbps` : '—'}</p>
               </div>
             </div>
             <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#10141c] text-white dark:bg-white dark:text-[#10141c] text-xs font-medium shadow-md">
               <span className="opacity-75">{selectedPoint?.label || 'Now'}</span>
               <span className="font-mono-num font-semibold">
-                {selectedPoint ? `${selectedPoint.value.toFixed(1)} Mbps` : `${currentDownload} Mbps`}
+                {selectedPoint ? `${selectedPoint.value.toFixed(1)} Mbps` : 'No live traffic data'}
               </span>
             </div>
           </div>
