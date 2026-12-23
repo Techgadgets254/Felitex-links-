@@ -111,7 +111,7 @@ class RouterOS:
             except ValueError:
                 self.sock.close()
                 raise RuntimeError("RouterOS returned an invalid legacy login challenge.")
-            digest = hashlib.md5(b"\\x00" + ROUTER_PASSWORD.encode("utf-8") + challenge_bytes).hexdigest()
+            digest = hashlib.md5(b"\x00" + ROUTER_PASSWORD.encode("utf-8") + challenge_bytes).hexdigest()
             write_sentence(self.sock, ["/login", "=name=" + ROUTER_USER, "=response=00" + digest])
             response = read_sentence(self.sock)
             if not response or response[0] != "!done":
