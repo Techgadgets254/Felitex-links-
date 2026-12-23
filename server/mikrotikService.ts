@@ -11,6 +11,7 @@ import { isPostgresAuthoritative } from './config.ts';
 import { withTenantTransaction } from './db/postgres.ts';
 import { DEFAULT_PLATFORM_TENANT_KEY, legacyRepository, resolveTenantUuid } from './repositories/legacyRepository.ts';
 import { operationsRepository } from './repositories/operationsRepository.ts';
+import { routerRepository } from './repositories/routerRepository.ts';
 import { decryptSecret, encryptSecret, isEncryptionKeyPersistent, maskSecret } from './cryptoService.ts';
 import { getDownstreamTopologySummary, recordRouterHealthCheck } from './monitoringService.ts';
 
@@ -1017,24 +1018,28 @@ export async function getMikrotikStatusSnapshotAsync(tenantId?: string): Promise
 
   const scopedTenant = tenantId || DEFAULT_PLATFORM_TENANT_KEY;
   const tenantUuid = resolveTenantUuid(scopedTenant);
-  const [queues, latest] = await Promise.all([
+  const [queues, routers] = await Promise.all([
     legacyRepository.listSimpleQueues(scopedTenant).catch(() => []),
-    withTenantTransaction({ tenantId: tenantUuid }, async (client) => {
-      const result = await client.query(
-        `SELECT j.result, j.created_at
-         FROM router_agent_jobs j
-         JOIN routers r ON r.id = j.router_id
-         WHERE j.tenant_id = $1
-           AND (r.id::text = $2 OR r.legacy_id = $2)
-           AND j.job_type = 'readonly_discovery'
-           AND j.status = 'succeeded'
-         ORDER BY j.created_at DESC
-         LIMIT 1`,
-        [tenantUuid, getPrimaryRouterId()],
-      );
-      return result.rows[0] || null;
-    }).catch(() => null),
+    routerRepository.listRouters(scopedTenant).catch(() => []),
   ]);
+  const primaryRouter = routers[0] || null;
+  const latest = primaryRouter
+    ? await withTenantTransaction({ tenantId: tenantUuid }, async (client) => {
+        const result = await client.query(
+          `SELECT j.result, j.created_at
+           FROM router_agent_jobs j
+           JOIN routers r ON r.id = j.router_id
+           WHERE j.tenant_id = $1
+             AND (r.id::text = $2 OR r.legacy_id = $2)
+             AND j.job_type = 'readonly_discovery'
+             AND j.status = 'succeeded'
+           ORDER BY j.created_at DESC
+           LIMIT 1`,
+          [tenantUuid, primaryRouter.id],
+        );
+        return result.rows[0] || null;
+      }).catch(() => null)
+    : null;
 
   const result = (latest?.result || {}) as Record<string, any>;
   const resource = Array.isArray(result.system_resource_print) ? result.system_resource_print[0] : null;
