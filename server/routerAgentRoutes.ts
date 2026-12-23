@@ -207,6 +207,35 @@ routerAgentRouter.get('/jobs/next', async (req, res) => {
   res.json({ job: job || null, pollAfterSeconds: 5 });
 });
 
+// ISP administrator polls a specific read-only job result.
+routerAgentRouter.get('/jobs/:jobId', async (req, res) => {
+  const session = await verifyBearerToken(req.headers.authorization);
+  if (!session || !['platform_owner', 'isp_admin'].includes(session.role)) {
+    res.status(403).json({ error: 'ISP administrator access required.' });
+    return;
+  }
+  const requestedTenantId = session.role === 'platform_owner' ? DEFAULT_PLATFORM_TENANT_KEY : session.tenantId;
+  if (!requestedTenantId) {
+    res.status(400).json({ error: 'A valid tenant is required.' });
+    return;
+  }
+  const tenantId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedTenantId) ? requestedTenantId : resolveTenantUuid(requestedTenantId);
+  try {
+    const found = await withTenantTransaction({ tenantId }, async (client) => {
+      const result = await client.query(
+        `SELECT id, status, job_type, result, last_error, created_at, updated_at
+         FROM router_agent_jobs WHERE tenant_id=$1 AND id=$2 LIMIT 1`,
+        [tenantId, req.params.jobId],
+      );
+      return result.rows[0] || null;
+    });
+    if (!found) { res.status(404).json({ error: 'Router job not found.' }); return; }
+    res.json({ job: found });
+  } catch {
+    res.status(503).json({ error: 'Unable to retrieve router job status.' });
+  }
+});
+
 // Connector reports a bounded result; it cannot report against another agent's jobs.
 routerAgentRouter.post('/jobs/result', async (req, res) => {
   const agent = await authenticateAgent(req.headers.authorization);
