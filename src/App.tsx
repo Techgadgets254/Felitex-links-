@@ -869,6 +869,14 @@ export default function App() {
                         await loadAllAdminData();
                         return result;
                       }}
+                      onRegisterConnector={async (payload) => {
+                        const result = await apiRequest<{ token: string }>('/api/mikrotik/agents/register', {
+                          method: 'POST',
+                          body: JSON.stringify(payload),
+                        });
+                        showToast('Ubuntu connector registered. Copy the one-time token now.');
+                        return result;
+                      }}
                       onExportCsv={async (iface) => {
                         await downloadAuthenticatedCsv(
                           `/api/mikrotik/bandwidth/export?interface=${encodeURIComponent(iface)}`,
