@@ -728,8 +728,8 @@ export function getHotspotCheckout(checkoutRequestId: string): {
 // Atomic transactional paid activation with duplicate-callback protection, renewal policy, & offline retry queue
 export async function completeHotspotCheckoutById(
   checkoutRequestId: string,
-  receiptRef = 'CONFIRMED',
-  signatureValid = true
+  receiptRef = '',
+  signatureValid = false
 ): Promise<{
   checkout: HotspotCheckout | null;
   session: HotspotSession | null;
@@ -1217,6 +1217,13 @@ export async function startHotspotTrialAsync(input: {
   phone?: string;
 }) {
   if (!isPostgresAuthoritative()) return startHotspotTrial(input);
+  // Free-trial activation is disabled until the physical router write path is verified.
+  // Never create a database session that is not backed by an actual RouterOS account.
+  return {
+    ok: false as const,
+    status: 503,
+    error: 'Free trial is temporarily unavailable while router activation is being configured.',
+  };
   const tenantId = input.tenantId || DEFAULT_PLATFORM_TENANT_KEY;
   const cfg = await getHotspotConfigAsync(tenantId);
   if (!cfg.enabled) {
@@ -1431,8 +1438,8 @@ export async function getHotspotCheckoutAsync(
 
 export async function completeHotspotCheckoutByIdAsync(
   checkoutRequestId: string,
-  mpesaReceiptNumber = 'MPESA-VERIFIED',
-  signatureValid = true,
+  mpesaReceiptNumber = '',
+  signatureValid = false,
   tenantId = DEFAULT_PLATFORM_TENANT_KEY
 ) {
   if (!isPostgresAuthoritative()) {
