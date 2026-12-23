@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Cache-Control" content="no-store">
+  <title>Opening FleitexLink Wi-Fi</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#071827;color:#f8fafc;font:16px system-ui,-apple-system,Segoe UI,sans-serif}
+    main{width:min(90%,420px);padding:32px;border:1px solid #ffffff25;border-radius:24px;background:#ffffff0c;text-align:center;box-shadow:0 24px 80px #0006}
+    .orb{width:54px;height:54px;margin:0 auto 20px;border:3px solid #ffffff30;border-top-color:#d49a36;border-radius:50%;animation:spin 1s linear infinite}
+    h1{font-size:22px;margin:0 0 10px}p{color:#cbd5e1;line-height:1.6;margin:0 0 22px}a{display:inline-block;padding:12px 20px;border-radius:12px;background:#d49a36;color:#111827;text-decoration:none;font-weight:700}
+    @keyframes spin{to{transform:rotate(360deg)}}
+  </style>
+</head>
+<body>
+  <main>
+    <div class="orb" aria-hidden="true"></div>
+    <h1>Connecting to FleitexLink</h1>
+    <p>Opening the Wi-Fi portal. Please wait…</p>
+    <a id="continue" href="https://fleitexlink.vercel.app/hotspot">Continue to Wi-Fi portal</a>
+  </main>
+  <script>
+    (function () {
+      var portal = new URL("https://fleitexlink.vercel.app/hotspot");
+      var loginOnly = "$(link-login-only)";
+      var original = "$(link-orig)";
+      var mac = "$(mac)";
+      var ip = "$(ip)";
+      if (loginOnly && loginOnly.indexOf("$(") === -1) portal.searchParams.set("link-login-only", loginOnly);
+      if (original && original.indexOf("$(") === -1) portal.searchParams.set("link-orig", original);
+      if (mac && mac.indexOf("$(") === -1) portal.searchParams.set("mac", mac);
+      if (ip && ip.indexOf("$(") === -1) portal.searchParams.set("ip", ip);
+      document.getElementById("continue").href = portal.toString();
+      window.location.replace(portal.toString());
+    })();
+  </script>
+</body>
+</html>
