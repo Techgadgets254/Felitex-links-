@@ -3,12 +3,13 @@ import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { withPlatformOwnerTransaction, withTenantTransaction } from './db/postgres.ts';
 import { verifyBearerToken } from './authService.ts';
+import { DEFAULT_PLATFORM_TENANT_KEY, resolveTenantUuid } from './repositories/legacyRepository.ts';
 
 export const routerAgentRouter = Router();
 
 const registerSchema = z.object({
   routerId: z.string().min(1).max(128),
-  tenantId: z.string().uuid().optional(),
+  tenantId: z.string().min(3).max(80).optional(),
   name: z.string().trim().min(2).max(80).default('Ubuntu Router Connector'),
 });
 const jobSchema = z.object({
@@ -56,11 +57,12 @@ routerAgentRouter.post('/register', async (req, res) => {
     res.status(400).json({ error: 'Provide a valid router ID and connector name.' });
     return;
   }
-  const tenantId = session.role === 'platform_owner' ? parsed.data.tenantId : session.tenantId;
-  if (!tenantId || (session.role !== 'platform_owner' && tenantId !== session.tenantId)) {
+  const requestedTenantId = session.role === 'platform_owner' ? (parsed.data.tenantId || DEFAULT_PLATFORM_TENANT_KEY) : session.tenantId;
+  if (!requestedTenantId || (session.role !== 'platform_owner' && requestedTenantId !== session.tenantId)) {
     res.status(400).json({ error: 'A valid tenant ID is required for this router registration.' });
     return;
   }
+  const tenantId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedTenantId) ? requestedTenantId : resolveTenantUuid(requestedTenantId);
   const token = randomBytes(36).toString('base64url');
   const hash = tokenHash(token);
   try {
@@ -107,11 +109,12 @@ routerAgentRouter.post('/jobs', async (req, res) => {
     res.status(400).json({ error: 'Invalid read-only router job.' });
     return;
   }
-  const tenantId = session.role === 'platform_owner' ? parsed.data.tenantId : session.tenantId;
-  if (!tenantId || (session.role !== 'platform_owner' && tenantId !== session.tenantId)) {
+  const requestedTenantId = session.role === 'platform_owner' ? (parsed.data.tenantId || DEFAULT_PLATFORM_TENANT_KEY) : session.tenantId;
+  if (!requestedTenantId || (session.role !== 'platform_owner' && requestedTenantId !== session.tenantId)) {
     res.status(400).json({ error: 'A valid tenant ID is required for this router job.' });
     return;
   }
+  const tenantId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedTenantId) ? requestedTenantId : resolveTenantUuid(requestedTenantId);
   try {
     const job = await withTenantTransaction({ tenantId }, async (client) => {
       const found = await client.query(
