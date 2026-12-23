@@ -837,6 +837,24 @@ export default function App() {
                         setMikrotik(fresh);
                         showToast('Router telemetry refreshed.');
                       }}
+                      onSaveRouter={async (payload) => {
+                        await saveRouterConfig(
+                          {
+                            name: payload.name,
+                            host: payload.host,
+                            apiPort: payload.apiPort,
+                            protocol: payload.protocol,
+                            username: payload.username,
+                            location: payload.location,
+                            wanInterface: 'ether1',
+                            uplinkProvider: 'JTL (Jamii Telecommunications)',
+                            status: 'unverified',
+                          },
+                          routerConfigs[0]?.id
+                        );
+                        await loadAllAdminData();
+                        showToast('MikroTik router configuration saved.');
+                      }}
                       onTestConnection={async (payload) => {
                         const result = await apiRequest<{
                           connected: boolean;
