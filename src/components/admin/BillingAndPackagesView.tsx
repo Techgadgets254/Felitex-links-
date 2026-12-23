@@ -180,7 +180,7 @@ export function BillingAndPackagesView({
           <div>
             <h1 className="font-display text-2xl font-semibold tracking-tight">Internet packages</h1>
             <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-              Customize unlimited Wi-Fi plans in KES. Assigned plans automatically push MikroTik queue limits.
+              Manage the Wi-Fi packages shown on the customer hotspot portal. Changes save to the shared package database.
             </p>
           </div>
           <LiquidButton variant="primary" onClick={openNewPackage}>
@@ -254,7 +254,7 @@ export function BillingAndPackagesView({
           open={pkgModal}
           onClose={() => setPkgModal(false)}
           title={editingPkg ? 'Edit internet package' : 'Create internet package'}
-          subtitle="Define download/upload rate limits enforced through MikroTik simple queues."
+          subtitle="Set the speed, price and validity customers see on the hotspot portal. Router provisioning will be enabled after connector verification."
         >
           <form onSubmit={handleSavePkg} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
