@@ -85,6 +85,11 @@ routerAgentRouter.post('/register', async (req, res) => {
          RETURNING id, router_id, status`,
         [tenantId, routerUuid, parsed.data.name, hash],
       );
+      await client.query(
+        `INSERT INTO router_agent_jobs (tenant_id, router_id, agent_id, job_type)
+         VALUES ($1,$2,$3,'health_check')`,
+        [tenantId, routerUuid, saved.rows[0].id],
+      );
       return saved.rows[0];
     });
     res.status(201).json({
@@ -235,5 +240,13 @@ routerAgentRouter.post('/jobs/result', async (req, res) => {
     res.status(409).json({ error: 'Job lease not found or already completed.' });
     return;
   }
+  await withPlatformOwnerTransaction(async (client) => {
+    await client.query(
+      `UPDATE routers SET health_status=CASE WHEN $2::boolean THEN 'online' ELSE 'degraded' END,
+       last_seen_at=NOW(), updated_at=NOW()
+       WHERE id=(SELECT router_id FROM router_agent_jobs WHERE id=$1 AND agent_id=$3)`,
+      [parsed.data.jobId, parsed.data.ok, agent.id],
+    );
+  });
   res.json({ ok: true, job: updated });
 });
