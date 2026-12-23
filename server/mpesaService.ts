@@ -212,22 +212,12 @@ export async function initiateMpesaStkPush(req: StkPushRequest): Promise<StkPush
   const callbackUrl = process.env.MPESA_CALLBACK_URL || '';
   const liveAllowed = process.env.ALLOW_LIVE_PAYMENTS === 'true';
 
-  // Never initiate real charges unless credentials AND ALLOW_LIVE_PAYMENTS=true are set
-  if (!consumerKey || !consumerSecret || !shortcode || !passkey || !callbackUrl || (env === 'production' && !liveAllowed)) {
-    const suffix = Date.now().toString(36).toUpperCase();
-    return {
-      success: true,
-      mode: 'sandbox_unconfigured',
-      environment: env,
-      checkoutRequestId: `PENDING_CFG_${suffix}`,
-      merchantRequestId: `MR_${suffix}`,
-      normalizedPhone,
-      amountKes: amount,
-      customerMessage:
-        env === 'production' && !liveAllowed
-          ? 'Production M-Pesa charges are disabled in this development phase (set ALLOW_LIVE_PAYMENTS=true after verification).'
-          : 'STK request queued in preview mode. Configure Daraja credentials and callback secrets on the server for live prompts.',
-    };
+  // Fail closed: no simulated, preview, or placeholder checkout IDs are ever issued.
+  if (!liveAllowed) {
+    throw new Error('M-Pesa is disabled by the ISP administrator. No payment request was sent.');
+  }
+  if (!consumerKey || !consumerSecret || !shortcode || !passkey || !callbackUrl) {
+    throw new Error('M-Pesa is disabled: complete Daraja production configuration before enabling payments.');
   }
 
   const accessToken = await fetchDarajaAccessToken();
