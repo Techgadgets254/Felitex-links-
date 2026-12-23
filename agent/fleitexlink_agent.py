@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import socket
 import ssl
 import sys
@@ -10,7 +11,7 @@ import time
 import urllib.error
 import urllib.request
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 API_BASE = os.environ.get("FLEITEX_API_URL", "https://fleitexlink.vercel.app").rstrip("/")
 AGENT_TOKEN = os.environ.get("FLEITEX_AGENT_TOKEN", "")
 ROUTER_HOST = os.environ.get("MIKROTIK_HOST", "")
@@ -118,8 +119,10 @@ class RouterOS:
                 self.sock.close()
                 raise RuntimeError("RouterOS API challenge authentication failed.")
 
-    def command(self, path):
-        write_sentence(self.sock, [path])
+    def command(self, words):
+        if isinstance(words, str):
+            words = [words]
+        write_sentence(self.sock, words)
         rows = []
         while True:
             sentence = read_sentence(self.sock)
@@ -139,7 +142,74 @@ class RouterOS:
         except Exception:
             pass
 
-def run_router_job(job_type):
+def provision_hotspot_user(router, payload, job_id):
+    if not isinstance(payload, dict) or not isinstance(job_id, str):
+        raise RuntimeError("Invalid provisioning job.")
+    username = payload.get("username", "")
+    password = payload.get("password", "")
+    profile = payload.get("profileName", "")
+    if not re.fullmatch(r"fx-test-[a-z0-9]{4,10}", username):
+        raise RuntimeError("Rejected username format.")
+    if not re.fullmatch(r"[A-Za-z0-9!@#$%^&*()_+=.-]{10,64}", password):
+        raise RuntimeError("Rejected password format.")
+    allowed_profiles = {
+        "Fleitex-Basic-5M",
+        "Fleitex-Home-10M",
+        "Fleitex-Family-15M",
+        "Fleitex-Plus-20M",
+    }
+    if profile not in allowed_profiles:
+        raise RuntimeError("Rejected hotspot profile.")
+    comment = "fleitexlink:" + job_id
+
+    # Idempotency: only accept an existing account carrying this exact job marker.
+    existing = router.command([
+        "/ip/hotspot/user/print",
+        "?name=" + username,
+        "=.proplist=name,profile,comment,disabled",
+    ])
+    if existing:
+        if (len(existing) == 1 and existing[0].get("name") == username
+                and existing[0].get("comment") == comment
+                and existing[0].get("profile") == profile
+                and existing[0].get("disabled", "false") != "true"):
+            return {
+                "username": username,
+                "profileName": profile,
+                "alreadyPresent": True,
+                "verified": True,
+            }
+        raise RuntimeError("Username already exists; refusing to modify an existing hotspot user.")
+
+    # The connector accepts no arbitrary RouterOS command from the cloud.
+    router.command([
+        "/ip/hotspot/user/add",
+        "=name=" + username,
+        "=password=" + password,
+        "=profile=" + profile,
+        "=comment=" + comment,
+        "=disabled=no",
+    ])
+    verified = router.command([
+        "/ip/hotspot/user/print",
+        "?name=" + username,
+        "=.proplist=name,profile,comment,disabled",
+    ])
+    if not (len(verified) == 1
+            and verified[0].get("name") == username
+            and verified[0].get("profile") == profile
+            and verified[0].get("comment") == comment
+            and verified[0].get("disabled", "false") != "true"):
+        raise RuntimeError("RouterOS did not confirm the new hotspot user.")
+    return {
+        "username": username,
+        "profileName": profile,
+        "alreadyPresent": False,
+        "verified": True,
+    }
+
+
+def run_router_job(job_type, payload=None, job_id=None):
     allowed = {
         "health_check": ["/system/identity/print", "/system/resource/print"],
         "readonly_discovery": [
@@ -152,10 +222,14 @@ def run_router_job(job_type):
             "/ip/hotspot/print",
         ],
     }
-    if job_type not in allowed:
-        raise RuntimeError("Unsupported job type. Router writes are disabled.")
+    if job_type not in allowed and job_type != "provision_hotspot_user":
+        raise RuntimeError("Unsupported router job type.")
     router = RouterOS()
     try:
+        if job_type == "provision_hotspot_user":
+            result = provision_hotspot_user(router, payload, job_id)
+            result["connector"] = {"version": VERSION, "read_only": False, "operation": "single_hotspot_user_add"}
+            return result
         result = {}
         for command in allowed[job_type]:
             key = command.strip("/").replace("/", "_").replace("-", "_")
@@ -173,7 +247,7 @@ def main():
     if not API_BASE.startswith("https://"):
         print("Refusing non-HTTPS cloud endpoint.", file=sys.stderr)
         return 2
-    print("fleitexLink connector starting; outbound HTTPS only; RouterOS writes disabled.", flush=True)
+    print("fleitexLink connector starting; outbound HTTPS only; RouterOS writes limited to approved hotspot-user provisioning jobs.", flush=True)
     while True:
         try:
             api_request("/heartbeat", "POST", {"version": VERSION})
@@ -181,12 +255,13 @@ def main():
             job = response.get("job")
             if job:
                 try:
-                    result = run_router_job(job["job_type"])
+                    result = run_router_job(job["job_type"], job.get("payload") or {}, job.get("id"))
                     api_request("/jobs/result", "POST", {"jobId": job["id"], "ok": True, "result": result})
-                    print("Completed read-only job " + job["id"], flush=True)
+                    print("Completed router job " + job["id"], flush=True)
                 except Exception as exc:
-                    api_request("/jobs/result", "POST", {"jobId": job["id"], "ok": False, "error": str(exc)[:900]})
-                    print("Read-only job failed: " + str(exc), file=sys.stderr, flush=True)
+                    safe_error = ("Hotspot provisioning failed; check API write permission and the selected profile." if job.get("job_type") == "provision_hotspot_user" else str(exc)[:900])
+                    api_request("/jobs/result", "POST", {"jobId": job["id"], "ok": False, "error": safe_error})
+                    print("Router job failed: " + safe_error, file=sys.stderr, flush=True)
             time.sleep(POLL_SECONDS)
         except urllib.error.HTTPError as exc:
             if exc.code == 401:
