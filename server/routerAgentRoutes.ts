@@ -17,6 +17,19 @@ const jobSchema = z.object({
   tenantId: z.string().min(3).max(80).optional(),
   jobType: z.enum(['health_check', 'readonly_discovery']),
 });
+const provisionTestUserSchema = z.object({
+  routerId: z.string().min(1).max(128),
+  tenantId: z.string().min(3).max(80).optional(),
+  packageId: z.string().uuid(),
+  username: z.string().regex(/^fx-test-[a-z0-9]{4,10}$/),
+  password: z.string().regex(/^[A-Za-z0-9!@#$%^&*()_+=.-]{10,64}$/),
+});
+const allowedHotspotProfiles = new Set([
+  'Fleitex-Basic-5M',
+  'Fleitex-Home-10M',
+  'Fleitex-Family-15M',
+  'Fleitex-Plus-20M',
+]);
 const resultSchema = z.object({
   jobId: z.string().uuid(),
   ok: z.boolean(),
@@ -143,6 +156,83 @@ routerAgentRouter.post('/jobs', async (req, res) => {
   }
 });
 
+// ISP administrator: provision one explicitly requested test account using a package's saved RouterOS profile.
+// This endpoint is not connected to checkout or payment activation.
+routerAgentRouter.post('/jobs/provision-test-user', async (req, res) => {
+  const session = await verifyBearerToken(req.headers.authorization);
+  if (!session || !['platform_owner', 'isp_admin'].includes(session.role)) {
+    res.status(403).json({ error: 'ISP administrator access required.' });
+    return;
+  }
+  const parsed = provisionTestUserSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid test-user details. Use an fx-test username and a 10–64 character password.' });
+    return;
+  }
+  const requestedTenantId = session.role === 'platform_owner'
+    ? (parsed.data.tenantId || DEFAULT_PLATFORM_TENANT_KEY)
+    : session.tenantId;
+  if (!requestedTenantId || (session.role !== 'platform_owner' && requestedTenantId !== session.tenantId)) {
+    res.status(400).json({ error: 'A valid tenant ID is required for this router job.' });
+    return;
+  }
+  const tenantId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedTenantId)
+    ? requestedTenantId : resolveTenantUuid(requestedTenantId);
+  try {
+    const job = await withTenantTransaction({ tenantId }, async (client) => {
+      const router = await client.query(
+        `SELECT id FROM routers WHERE tenant_id=$1
+         AND (id::text=$2 OR legacy_id=$2) AND revoked_at IS NULL LIMIT 1`,
+        [tenantId, parsed.data.routerId],
+      );
+      if (!router.rows[0]) throw new Error('Router not found in this ISP account.');
+      const routerId = String(router.rows[0].id);
+      const pkg = await client.query(
+        `SELECT id, name, mikrotik_profile_name FROM packages
+         WHERE tenant_id=$1 AND id=$2 AND available=true LIMIT 1`,
+        [tenantId, parsed.data.packageId],
+      );
+      if (!pkg.rows[0] || !allowedHotspotProfiles.has(String(pkg.rows[0].mikrotik_profile_name || ''))) {
+        throw new Error('Selected package has no approved MikroTik profile. Choose a configured package.');
+      }
+      const agent = await client.query(
+        `SELECT id FROM router_agents
+         WHERE tenant_id=$1 AND router_id=$2 AND revoked_at IS NULL
+           AND status='online' AND last_seen_at > NOW()-INTERVAL '2 minutes'
+         LIMIT 1`,
+        [tenantId, routerId],
+      );
+      if (!agent.rows[0]) throw new Error('The router connector is offline. Bring the Ubuntu connector online first.');
+      const comment = 'fleitexlink:pending-job';
+      const inserted = await client.query(
+        `INSERT INTO router_agent_jobs
+         (tenant_id, router_id, agent_id, job_type, payload, max_attempts)
+         VALUES ($1,$2,$3,'provision_hotspot_user',$4::jsonb,3)
+         RETURNING id, status, job_type, created_at`,
+        [tenantId, routerId, agent.rows[0].id, JSON.stringify({
+          username: parsed.data.username,
+          password: parsed.data.password,
+          profileName: String(pkg.rows[0].mikrotik_profile_name),
+          packageName: String(pkg.rows[0].name),
+        })],
+      );
+      // Replace the temporary comment with the job-bound ownership marker.
+      await client.query(
+        `UPDATE router_agent_jobs SET payload=jsonb_set(payload,'{comment}',to_jsonb('fleitexlink:' || id::text))
+         WHERE id=$1`,
+        [inserted.rows[0].id],
+      );
+      return { ...inserted.rows[0], profileName: String(pkg.rows[0].mikrotik_profile_name) };
+    });
+    res.status(201).json({
+      job,
+      message: 'Test-user provisioning queued. The connector will create only this hotspot user; existing users and router settings are untouched.',
+    });
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to queue test-user provisioning.' });
+  }
+});
+
 // Connector heartbeat. Agent credentials are bearer tokens stored only as hashes in Neon.
 routerAgentRouter.post('/heartbeat', async (req, res) => {
   const agent = await authenticateAgent(req.headers.authorization);
@@ -259,6 +349,8 @@ routerAgentRouter.post('/jobs/result', async (req, res) => {
          status=CASE WHEN $3::boolean THEN 'succeeded'
                      WHEN attempts < max_attempts THEN 'queued' ELSE 'failed' END,
          result=CASE WHEN $3::boolean THEN $4::jsonb ELSE result END,
+         payload=CASE WHEN job_type='provision_hotspot_user' AND ($3::boolean OR attempts >= max_attempts)
+                      THEN '{}'::jsonb ELSE payload END,
          last_error=CASE WHEN $3::boolean THEN NULL ELSE LEFT(COALESCE($5,'Connector reported failure.'),1000) END,
          lease_expires_at=NULL, updated_at=NOW()
        WHERE id=$1 AND agent_id=$2 AND status='leased'
