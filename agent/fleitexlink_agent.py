@@ -220,6 +220,8 @@ def run_router_job(job_type, payload=None, job_id=None):
             "/ip/route/print",
             "/ip/dhcp-client/print",
             "/ip/hotspot/print",
+            "/ip/hotspot/profile/print",
+            "/ip/hotspot/user/profile/print",
         ],
     }
     if job_type not in allowed and job_type != "provision_hotspot_user":
