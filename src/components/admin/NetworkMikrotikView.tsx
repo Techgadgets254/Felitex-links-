@@ -65,7 +65,7 @@ export function NetworkMikrotikView({
     host: routerConfig?.host || '192.168.0.10',
     apiPort: routerConfig?.apiPort || 8728,
     protocol: (routerConfig?.protocol || 'api') as 'api' | 'api-ssl' | 'rest',
-    username: routerConfig?.username || 'fleitex-test',
+    username: routerConfig?.username || 'fleitex-api',
     password: '',
     location: routerConfig?.location || 'Main Distribution Rack',
   });
@@ -75,7 +75,7 @@ export function NetworkMikrotikView({
   const [testResult, setTestResult] = useState<{ connected: boolean; latencyMs: number | null; message: string } | null>(
     null
   );
-  const [selectedIface, setSelectedIface] = useState<string>('ether2-Switch1');
+  const [selectedIface, setSelectedIface] = useState<string>('all');
   const [range, setRange] = useState<'daily' | 'weekly' | 'monthly'>('weekly');
   const [exporting, setExporting] = useState(false);
   const [registeringConnector, setRegisteringConnector] = useState(false);
@@ -180,7 +180,7 @@ export function NetworkMikrotikView({
                 : 'Network topology'}
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-            JTL Fiber → MikroTik hAP lite → Switch A & Switch B → Customer routers.
+            JTL upstream → MikroTik hAP lite → FleitexLink hotspot and local management networks.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -216,7 +216,7 @@ export function NetworkMikrotikView({
               className="lg:col-span-2"
               icon={<Globe className="w-5 h-5 text-sky-500" />}
               title="JTL Fiber WAN"
-              subtitle="ether1-JTL · Upstream"
+              subtitle="RouterOS upstream route"
               meta={mikrotik?.mode === 'live' ? (mikrotik.router.wanIp || 'WAN IP not reported') : 'Awaiting live discovery'}
               status={mikrotik?.mode === 'live' ? mikrotik.router.wanStatus : 'unverified'}
             />
@@ -364,8 +364,8 @@ export function NetworkMikrotikView({
             </form>
             <div className="mt-5 border-t border-[var(--border)] pt-4 space-y-3">
               <div>
-                <h3 className="text-sm font-semibold">Direct MikroTik connector</h3>
-                <p className="text-xs text-[var(--text-muted)] mt-1">Connect the MikroTik router directly to FleitexLink over outbound HTTPS. No Ubuntu computer or VPS is required.</p>
+                <h3 className="text-sm font-semibold">Ubuntu router connector</h3>
+                <p className="text-xs text-[var(--text-muted)] mt-1">The Ubuntu connector reads RouterOS over your LAN and sends results to FleitexLink over outbound HTTPS. Keep the connector service running.</p>
               </div>
               {!routerConfig && (
                 <p className="rounded-xl bg-amber-500/10 text-amber-800 dark:text-amber-300 p-3 text-xs">
