@@ -126,7 +126,7 @@ export function NetworkMikrotikView({
         username: form.username,
         location: form.location,
       });
-      setSaveRouterMessage('Router configuration saved. You can now register the Ubuntu connector.');
+      setSaveRouterMessage('Router configuration saved. You can now register the direct MikroTik connector.');
     } catch (error) {
       setSaveRouterMessage(error instanceof Error ? error.message : 'Unable to save router configuration.');
     } finally {
@@ -140,10 +140,10 @@ export function NetworkMikrotikView({
     setConnectorError(null);
     setConnectorToken(null);
     try {
-      const result = await onRegisterConnector({ routerId: routerConfig.id, tenantId: routerConfig.ownerId, name: `${routerConfig.name} Ubuntu Connector` });
+      const result = await onRegisterConnector({ routerId: routerConfig.id, tenantId: routerConfig.ownerId, name: `${routerConfig.name} Direct MikroTik Connector` });
       setConnectorToken(result.token);
     } catch (error) {
-      setConnectorError(error instanceof Error ? error.message : 'Unable to register the Ubuntu connector.');
+      setConnectorError(error instanceof Error ? error.message : 'Unable to register the MikroTik connector.');
     } finally {
       setRegisteringConnector(false);
     }
@@ -374,8 +374,8 @@ export function NetworkMikrotikView({
             </form>
             <div className="mt-5 border-t border-[var(--border)] pt-4 space-y-3">
               <div>
-                <h3 className="text-sm font-semibold">Ubuntu local connector</h3>
-                <p className="text-xs text-[var(--text-muted)] mt-1">Connect this router through your Ubuntu computer. The connector uses outbound HTTPS and starts with read-only RouterOS access.</p>
+                <h3 className="text-sm font-semibold">Direct MikroTik connector</h3>
+                <p className="text-xs text-[var(--text-muted)] mt-1">Connect the MikroTik router directly to FleitexLink over outbound HTTPS. No Ubuntu computer or VPS is required.</p>
               </div>
               {!routerConfig && (
                 <p className="rounded-xl bg-amber-500/10 text-amber-800 dark:text-amber-300 p-3 text-xs">
@@ -384,15 +384,15 @@ export function NetworkMikrotikView({
               )}
               <LiquidButton type="button" variant="primary" disabled={!routerConfig || registeringConnector} onClick={handleRegisterConnector}>
                 <Activity className="w-4 h-4" />
-                {registeringConnector ? 'Registering connector…' : 'Register Ubuntu Connector'}
+                {registeringConnector ? 'Registering MikroTik…' : 'Register MikroTik Connector'}
               </LiquidButton>
               {connectorError && <p className="text-xs text-rose-600">{connectorError}</p>}
               {connectorToken && (
                 <div className="rounded-xl bg-black/[0.04] dark:bg-white/[0.05] p-3 space-y-2">
-                  <p className="text-xs font-semibold">One-time connector token — copy it now</p>
+                  <p className="text-xs font-semibold">One-time MikroTik token — copy it now</p>
                   <textarea readOnly value={connectorToken} rows={3} className="field-input w-full font-mono-num text-xs" onFocus={(e) => e.currentTarget.select()} />
                   <button type="button" className="text-xs font-semibold underline" onClick={() => void navigator.clipboard?.writeText(connectorToken)}>Copy token</button>
-                  <p className="text-xs text-[var(--text-muted)]">On Ubuntu run <code>sudo nano /etc/fleitexlink/agent.env</code>, paste the token into <code>FLEITEX_AGENT_TOKEN</code>, and enter the existing MikroTik read-only account password in <code>MIKROTIK_PASSWORD</code>. Start the service only after replacing both placeholders.</p>
+                  <p className="text-xs text-[var(--text-muted)]">Keep this token private. We will paste it into the MikroTik RouterOS script in the next setup step. Do not send it in chat.</p>
                   <p className="text-xs text-amber-700 dark:text-amber-300">This token is shown once. If you lose it, register a new connector token.</p>
                 </div>
               )}
