@@ -33,6 +33,9 @@ interface NetworkMikrotikProps {
   customers: Customer[];
   darkMode: boolean;
   onRefreshStatus: () => Promise<void>;
+  onSaveRouter: (payload: {
+    name: string; host: string; apiPort: number; protocol: 'api' | 'api-ssl' | 'rest'; username: string; location: string;
+  }) => Promise<void>;
   onTestConnection: (payload: {
     name: string;
     host: string;
@@ -54,6 +57,7 @@ export function NetworkMikrotikView({
   darkMode,
   onRefreshStatus,
   onTestConnection,
+  onSaveRouter,
   onExportCsv,
   onRegisterConnector,
 }: NetworkMikrotikProps) {
@@ -67,6 +71,8 @@ export function NetworkMikrotikView({
     location: routerConfig?.location || 'Main Distribution Rack',
   });
   const [testing, setTesting] = useState(false);
+  const [savingRouter, setSavingRouter] = useState(false);
+  const [saveRouterMessage, setSaveRouterMessage] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{ connected: boolean; latencyMs: number | null; message: string } | null>(
     null
   );
@@ -105,6 +111,26 @@ export function NetworkMikrotikView({
       });
     } finally {
       setTesting(false);
+    }
+  };
+
+  const handleSaveRouter = async () => {
+    setSavingRouter(true);
+    setSaveRouterMessage(null);
+    try {
+      await onSaveRouter({
+        name: form.name,
+        host: form.host,
+        apiPort: form.apiPort,
+        protocol: form.protocol,
+        username: form.username,
+        location: form.location,
+      });
+      setSaveRouterMessage('Router configuration saved. You can now register the Ubuntu connector.');
+    } catch (error) {
+      setSaveRouterMessage(error instanceof Error ? error.message : 'Unable to save router configuration.');
+    } finally {
+      setSavingRouter(false);
     }
   };
 
@@ -334,7 +360,12 @@ export function NetworkMikrotikView({
                 </div>
               )}
 
-              <div className="flex justify-end pt-2">
+              {saveRouterMessage && <p className="text-xs text-emerald-700 dark:text-emerald-300">{saveRouterMessage}</p>}
+              <div className="flex flex-wrap justify-end gap-2 pt-2">
+                <LiquidButton type="button" variant="glass" disabled={savingRouter || !form.name.trim() || !form.host.trim()} onClick={() => void handleSaveRouter()}>
+                  <ShieldCheck className="w-4 h-4" />
+                  {savingRouter ? 'Saving router…' : 'Save Router'}
+                </LiquidButton>
                 <LiquidButton type="submit" variant="primary" disabled={testing}>
                   <Activity className="w-4 h-4" />
                   {testing ? 'Probing router...' : 'Test Connection'}
