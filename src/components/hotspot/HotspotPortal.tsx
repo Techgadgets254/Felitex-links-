@@ -382,13 +382,6 @@ export function HotspotPortal({
           >
             {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </LiquidButton>
-          <button
-            type="button"
-            onClick={() => onNavigatePath('/client/login')}
-            className="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] px-2.5 py-1.5 cursor-pointer whitespace-nowrap"
-          >
-            Account login
-          </button>
         </div>
       </header>
 
