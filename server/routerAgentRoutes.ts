@@ -14,7 +14,7 @@ const registerSchema = z.object({
 });
 const jobSchema = z.object({
   routerId: z.string().min(1).max(128),
-  tenantId: z.string().uuid().optional(),
+  tenantId: z.string().min(3).max(80).optional(),
   jobType: z.enum(['health_check', 'readonly_discovery']),
 });
 const resultSchema = z.object({
