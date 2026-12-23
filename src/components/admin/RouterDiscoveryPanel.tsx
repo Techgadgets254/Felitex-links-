@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Copy,
   History,
+  KeyRound,
   Lock,
   RotateCcw,
   ScanSearch,
@@ -85,6 +86,11 @@ export function RouterDiscoveryPanel({ onDiscoveryComplete }: { onDiscoveryCompl
   const [busyPlan, setBusyPlan] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [testPackages, setTestPackages] = useState<Array<{ id: string; name: string; available: boolean }>>([]);
+  const [testPackageId, setTestPackageId] = useState('');
+  const [testUsername, setTestUsername] = useState('fx-test-1234');
+  const [testPassword, setTestPassword] = useState('');
+  const [provisioning, setProvisioning] = useState(false);
 
   const loadPlans = async () => {
     const res = await apiRequest<{ plans: RouterPlan[]; backups: RouterBackup[] }>('/api/mikrotik/plans');
@@ -132,7 +138,63 @@ export function RouterDiscoveryPanel({ onDiscoveryComplete }: { onDiscoveryCompl
 
   useEffect(() => {
     void loadPlans().catch(() => undefined);
+    void apiRequest<{ packages: Array<{ id: string; name: string; available: boolean }> }>(
+      '/api/admin/hotspot/overview'
+    ).then((res) => {
+      const available = (res.packages || []).filter((p) => p.available && p.id);
+      setTestPackages(available);
+      if (available[0]) setTestPackageId(available[0].id);
+    }).catch(() => undefined);
   }, []);
+
+  const provisionTestUser = async () => {
+    if (!/^fx-test-[a-z0-9]{4,10}$/.test(testUsername)) {
+      setNotice('Use a test username in the format fx-test-1234.');
+      return;
+    }
+    if (!/^[A-Za-z0-9!@#$%^&*()_+=.-]{10,64}$/.test(testPassword)) {
+      setNotice('Use a 10–64 character password with letters, numbers or the allowed symbols.');
+      return;
+    }
+    if (!testPackageId) {
+      setNotice('Choose one configured hotspot package first.');
+      return;
+    }
+    setProvisioning(true);
+    setNotice('Queueing the test account for the local MikroTik connector…');
+    try {
+      const queued = await apiRequest<{ job: { id: string } }>('/api/mikrotik/agents/jobs/provision-test-user', {
+        method: 'POST',
+        body: JSON.stringify({
+          routerId: 'ed431a3a-de13-58d6-8b57-ce345edbd0fc',
+          tenantId: 'c4c679b1-8205-531b-912a-e8918e0692e4',
+          packageId: testPackageId,
+          username: testUsername,
+          password: testPassword,
+        }),
+      });
+      const deadline = Date.now() + 45000;
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => window.setTimeout(resolve, 2000));
+        const status = await apiRequest<{ job: { status: string; result?: { username?: string; profileName?: string }; last_error?: string } }>(
+          `/api/mikrotik/agents/jobs/${encodeURIComponent(queued.job.id)}`
+        );
+        if (status.job.status === 'succeeded') {
+          setNotice(`RouterOS verified test account ${status.job.result?.username || testUsername} on ${status.job.result?.profileName || 'the selected package profile'}. Existing accounts were not changed.`);
+          setTestPassword('');
+          return;
+        }
+        if (status.job.status === 'failed') {
+          throw new Error(status.job.last_error || 'RouterOS rejected test-user provisioning.');
+        }
+      }
+      setNotice('Provisioning is still queued. Check the connector status before retrying; do not submit the same username again.');
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Test-user provisioning failed.');
+    } finally {
+      setProvisioning(false);
+    }
+  };
 
   const proposePlan = async () => {
     setBusyPlan('propose');
@@ -205,6 +267,55 @@ export function RouterDiscoveryPanel({ onDiscoveryComplete }: { onDiscoveryCompl
             {notice}
           </p>
         )}
+
+        <div className="rounded-2xl border border-[var(--glass-stroke)] p-4 space-y-3">
+          <div>
+            <p className="text-xs font-semibold flex items-center gap-2">
+              <KeyRound className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              Provision one hotspot test account
+            </p>
+            <p className="text-[11px] text-[var(--text-muted)] mt-1">
+              Admin-only test operation. Adds one new MikroTik hotspot user using the selected package profile; it does not charge a customer or activate paid checkout.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <select
+              value={testPackageId}
+              onChange={(e) => setTestPackageId(e.target.value)}
+              disabled={provisioning || testPackages.length === 0}
+              className="min-w-0 rounded-xl border border-[var(--glass-stroke)] bg-transparent px-3 py-2 text-xs"
+            >
+              {testPackages.length === 0 ? <option value="">No configured packages</option> : null}
+              {testPackages.map((pkg) => <option key={pkg.id} value={pkg.id}>{pkg.name}</option>)}
+            </select>
+            <input
+              value={testUsername}
+              onChange={(e) => setTestUsername(e.target.value.toLowerCase())}
+              disabled={provisioning}
+              placeholder="fx-test-1234"
+              className="min-w-0 rounded-xl border border-[var(--glass-stroke)] bg-transparent px-3 py-2 text-xs"
+              autoComplete="off"
+            />
+            <input
+              value={testPassword}
+              onChange={(e) => setTestPassword(e.target.value)}
+              disabled={provisioning}
+              type="password"
+              placeholder="Test password (10+ chars)"
+              className="min-w-0 rounded-xl border border-[var(--glass-stroke)] bg-transparent px-3 py-2 text-xs"
+              autoComplete="new-password"
+            />
+          </div>
+          <LiquidButton
+            variant="primary"
+            size="sm"
+            onClick={() => void provisionTestUser()}
+            disabled={provisioning || !testPackageId || !testPassword}
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            {provisioning ? 'Provisioning…' : 'Create test hotspot user'}
+          </LiquidButton>
+        </div>
 
         {liveResult && (
           <div className="rounded-2xl border border-emerald-500/30 p-4 space-y-2">
