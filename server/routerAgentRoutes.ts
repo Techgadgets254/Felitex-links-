@@ -10,7 +10,7 @@ export const routerAgentRouter = Router();
 const registerSchema = z.object({
   routerId: z.string().min(1).max(128),
   tenantId: z.string().min(3).max(80).optional(),
-  name: z.string().trim().min(2).max(80).default('Ubuntu Router Connector'),
+  name: z.string().trim().min(2).max(80).default('Direct MikroTik Connector'),
 });
 const jobSchema = z.object({
   routerId: z.string().min(1).max(128),
@@ -85,11 +85,6 @@ routerAgentRouter.post('/register', async (req, res) => {
          RETURNING id, router_id, status`,
         [tenantId, routerUuid, parsed.data.name, hash],
       );
-      await client.query(
-        `INSERT INTO router_agent_jobs (tenant_id, router_id, agent_id, job_type)
-         VALUES ($1,$2,$3,'health_check')`,
-        [tenantId, routerUuid, saved.rows[0].id],
-      );
       return saved.rows[0];
     });
     res.status(201).json({
@@ -134,7 +129,7 @@ routerAgentRouter.post('/jobs', async (req, res) => {
          WHERE tenant_id = $1 AND router_id = $2 AND revoked_at IS NULL`,
         [tenantId, routerId],
       );
-      if (!agent.rows[0]) throw new Error('Register the Ubuntu connector for this router first.');
+      if (!agent.rows[0]) throw new Error('Register the direct MikroTik connector for this router first.');
       const inserted = await client.query(
         `INSERT INTO router_agent_jobs (tenant_id, router_id, agent_id, job_type)
          VALUES ($1,$2,$3,$4) RETURNING id, status, job_type, created_at`,
